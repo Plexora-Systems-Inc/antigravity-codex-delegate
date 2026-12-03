@@ -1,0 +1,21 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+
+# Build, release, and demo report artifacts
+dist/
+demo/reports/
+*.html
+
+# Codex runner & session outputs
+*.events.jsonl
+*.session_id
+*.session.json
+*.log
+*.lock

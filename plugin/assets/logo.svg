@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none" role="img" aria-label="antigravity-codex-delegate logo">
+  <defs>
+    <linearGradient id="indigo-grad" x1="40" y1="40" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+    <linearGradient id="teal-grad" x1="128" y1="128" x2="216" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+    <linearGradient id="amber-grad" x1="108" y1="108" x2="148" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle outer orbital frame (strictly within 26..230) -->
+  <circle cx="128" cy="128" r="92" stroke="#4F46E5" stroke-opacity="0.28" stroke-width="3" stroke-dasharray="18 12" />
+  <circle cx="128" cy="128" r="92" stroke="#14B8A6" stroke-opacity="0.28" stroke-width="3" stroke-dasharray="18 12" stroke-dashoffset="15" />
+
+  <!-- Delegation arc (Orchestrator -> Codex Worker) -->
+  <path d="M 116 68 C 166 64, 198 94, 194 142" stroke="#4F46E5" stroke-width="7" stroke-linecap="round" />
+  <path d="M 183 132 L 194 146 L 204 131" stroke="#F59E0B" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Feedback / Review arc (Codex Reviewer -> Orchestrator) -->
+  <path d="M 140 188 C 90 192, 58 162, 62 114" stroke="#14B8A6" stroke-width="7" stroke-linecap="round" />
+  <path d="M 52 125 L 62 110 L 73 124" stroke="#F59E0B" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Direct bridge between nodes -->
+  <line x1="98" y1="98" x2="158" y2="158" stroke="#F59E0B" stroke-width="5" stroke-linecap="round" stroke-opacity="0.9" />
+
+  <!-- Top-left node: Gemini Lead Orchestrator -->
+  <circle cx="80" cy="80" r="36" fill="url(#indigo-grad)" stroke="#A5B4FC" stroke-width="3" />
+  <!-- 4-point Gemini star -->
+  <path d="M 80 58 C 82 72, 88 78, 102 80 C 88 82, 82 88, 80 102 C 78 88, 72 82, 58 80 C 72 78, 78 72, 80 58 Z" fill="#FFFFFF" />
+
+  <!-- Bottom-right node: Codex Worker / Reviewer -->
+  <rect x="140" y="140" width="72" height="72" rx="18" fill="url(#teal-grad)" stroke="#99F6E4" stroke-width="3" />
+  <!-- Terminal chevron & underscore -->
+  <path d="M 159 165 L 173 176 L 159 187" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+  <line x1="178" y1="187" x2="195" y2="187" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" />
+
+  <!-- Central relay / verification diamond -->
+  <rect x="115" y="115" width="26" height="26" rx="6" transform="rotate(45 128 128)" fill="url(#amber-grad)" stroke="#FEF3C7" stroke-width="2.5" />
+</svg>

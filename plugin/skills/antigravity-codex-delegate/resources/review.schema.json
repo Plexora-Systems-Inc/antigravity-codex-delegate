@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CodexCodeReview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "summary",
+    "findings",
+    "verification_gaps"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["approve", "request_changes", "blocked"],
+      "description": "Overall review decision."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Concise assessment of code quality, correctness, and risk."
+    },
+    "findings": {
+      "type": "array",
+      "description": "Ordered list of actionable findings grouped by severity.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "category",
+          "file",
+          "line",
+          "issue",
+          "recommendation"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": ["P0", "P1", "P2", "P3"],
+            "description": "P0 critical/security/data loss, P1 major bug/regression, P2 maintainability/edge case, P3 minor polish."
+          },
+          "category": {
+            "type": "string",
+            "description": "Short domain tag such as correctness, concurrency, security, api, error-handling, or tests."
+          },
+          "file": {
+            "type": "string",
+            "description": "Workspace-relative file path."
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-based line number in the file (0 if file-level)."
+          },
+          "issue": {
+            "type": "string",
+            "description": "Exact technical defect or risk observed."
+          },
+          "recommendation": {
+            "type": "string",
+            "description": "Concrete, minimal fix or mitigation."
+          }
+        }
+      }
+    },
+    "verification_gaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Untested paths, missing checks, or unverified assumptions."
+    }
+  }
+}

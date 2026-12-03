@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate & Stage Release Bundle
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run plugin runner unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run sample-app unit tests
+        run: python -m unittest discover -s demo/sample-app -v
+
+      - name: Verify release readiness for tag
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: Invalid SemVer tag format: $TAG_NAME" >&2
+            exit 1
+          fi
+          python scripts/check_release.py --tag "$TAG_NAME"
+
+      - name: Stage clean plugin archive and checksums
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          STAGE_PARENT="$(mktemp -d)"
+          STAGE_DIR="$STAGE_PARENT/antigravity-codex-delegate"
+          mkdir -p "$STAGE_DIR" dist
+
+          cp -R plugin/. "$STAGE_DIR/"
+          find "$STAGE_DIR" -name "__pycache__" -type d -exec rm -rf {} +
+          find "$STAGE_DIR" -name "*.py[cod]" -type f -delete
+          find "$STAGE_DIR" -name ".DS_Store" -type f -delete
+          find "$STAGE_DIR" -name "Thumbs.db" -type f -delete
+
+          chmod +x "$STAGE_DIR/skills/antigravity-codex-delegate/scripts/codex_runner.py"
+
+          ZIP_NAME="antigravity-codex-delegate-${TAG_NAME}.zip"
+          (cd "$STAGE_PARENT" && zip -r -y "$GITHUB_WORKSPACE/dist/$ZIP_NAME" antigravity-codex-delegate)
+          (cd dist && sha256sum "$ZIP_NAME" > SHA256SUMS.txt)
+
+          rm -rf "$STAGE_PARENT"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+
+  publish:
+    name: Publish GitHub Release
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-bundle
+          path: dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS.txt

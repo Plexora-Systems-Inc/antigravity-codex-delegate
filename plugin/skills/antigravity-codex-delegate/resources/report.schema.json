@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CodexExecutionReport",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "summary",
+    "files_changed",
+    "commands_run",
+    "tests_summary",
+    "open_issues"
+  ],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["completed", "partial", "blocked", "failed"],
+      "description": "Overall execution outcome."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Concise summary of what was implemented or attempted."
+    },
+    "files_changed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Workspace-relative paths of files created, modified, or deleted."
+    },
+    "commands_run": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Verification, build, or test commands executed and their outcomes."
+    },
+    "tests_summary": {
+      "type": "string",
+      "description": "Concise summary of test coverage, pass/fail counts, or why tests were not run."
+    },
+    "open_issues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Remaining blockers, risks, or follow-up items."
+    }
+  }
+}

@@ -1,0 +1,194 @@
+<p align="center">
+  <img src="plugin/assets/logo.svg" width="96" height="96" alt="antigravity-codex-delegate logo" />
+</p>
+
+# antigravity-codex-delegate
+
+<p align="center">
+  <a href="README.md">English</a> | <strong>简体中文</strong>
+</p>
+
+**面向 Google Antigravity 的 Gemini × OpenAI Codex CLI 混合编排插件（v0.1.0）**
+
+`antigravity-codex-delegate` 由 **Antigravity (Gemini)** 担任主控架构师与总协调者（Lead Orchestrator），按任务复杂度与读写边界自动调度本地 **OpenAI Codex CLI**（`codex-worker` / `codex-reviewer`）与原生 **Gemini 子代理**（`flash_lite` / `flash` / `pro` / `research` / `browser`）。通过动态 Preset 路由、Worktree 写入隔离、5 层上下文共享以及限定范围的跨模型互审闭环，在保证工程质量的同时显著降低高阶推理 Token 消耗。
+
+---
+
+## 1. 架构概览
+
+```text
+User ──▶ Antigravity Gemini (Lead Orchestrator: 需求对齐 / 架构设计 / 路由调度 / 合并验收)
+           ├──▶ invoke_subagent("codex-worker")    ──▶ codex_runner.py execute / resume / fork (--worktree)
+           ├──▶ invoke_subagent("codex-reviewer")  ──▶ codex_runner.py review (-s read-only, P0-P3)
+           └──▶ Antigravity 原生子代理 / run_workflow (research / browser / flash_lite / flash / pro)
+```
+
+核心分工：
+- **Gemini（主控编排者）**：掌控需求澄清、技术方案对齐、任务分包、并行调度、跨模块整合与最终验收。
+- **`codex-worker`（受限写入执行代理）**：在 `workspace-write` 沙箱或独立 Git Worktree（`--worktree`）中执行有明确边界的实现、重构与 Bug 修复任务，输出结构化 JSON 执行报告。
+- **`codex-reviewer`（严格只读审查代理）**：强制 `-s read-only` 运行设计审计、代码审查与红队对抗审查（`--adversarial`），仅在限定范围内扫描并输出 `P0`–`P3` 分级报告。
+- **`codex_runner.py`**：零第三方依赖的纯 Python 标准库运行器，统一封装 `doctor`、`list-models`、`execute`、`review`、`resume`、`fork` 与 `cleanup-worktree`。
+
+---
+
+## 2. 跨平台安装方式（Linux / macOS / Windows）
+
+前置条件：
+1. **Python 3.10+**（纯标准库运行，无需额外 `pip` 安装依赖）
+2. **Git**（使用 `--worktree` 隔离时必需）
+3. **OpenAI Codex CLI**（如尚未安装，可执行 `npm install -g @openai/codex` 并完成登录）
+
+提供三种安装方式，按需任选其一：
+
+### 方式一：通过 Antigravity CLI 直接安装（推荐）
+
+在仓库根目录执行：
+
+```bash
+agy plugin install ./plugin
+```
+
+### 方式二：通过 GitHub Release 压缩包安装
+
+从 [Releases](../../releases) 下载 `antigravity-codex-delegate-v<version>.zip` 与 `SHA256SUMS.txt`，校验 SHA-256 后解压至插件目录：
+
+- **全局安装路径**：
+  - Linux / macOS：`~/.gemini/config/plugins/antigravity-codex-delegate`
+  - Windows：`%USERPROFILE%\.gemini\config\plugins\antigravity-codex-delegate`
+- **工作区级安装路径**：`<workspace>/.agents/plugins/antigravity-codex-delegate`
+
+### 方式三：使用仓库自带安装脚本（支持 `--dry-run` 与 `--uninstall`）
+
+#### macOS / Linux (`scripts/install.sh`)
+
+```bash
+# 预览安装步骤（不修改磁盘）
+./scripts/install.sh --dry-run
+
+# 全局安装（默认安装到 ~/.gemini/config/plugins/antigravity-codex-delegate）
+./scripts/install.sh
+
+# 安装到指定项目工作区（<DIR>/.agents/plugins/antigravity-codex-delegate）
+./scripts/install.sh --workspace /path/to/your/project
+
+# 卸载
+./scripts/install.sh --uninstall
+```
+
+#### Windows PowerShell (`scripts/install.ps1`)
+
+```powershell
+# 预览安装步骤（不修改磁盘）
+pwsh -NoProfile -File .\scripts\install.ps1 -DryRun
+
+# 全局安装（默认安装到 $HOME\.gemini\config\plugins\antigravity-codex-delegate）
+pwsh -NoProfile -File .\scripts\install.ps1
+
+# 安装到指定项目工作区（<Workspace>\.agents\plugins\antigravity-codex-delegate）
+pwsh -NoProfile -File .\scripts\install.ps1 -Workspace C:\path\to\your\project
+
+# 卸载
+pwsh -NoProfile -File .\scripts\install.ps1 -Uninstall
+```
+
+### 安装后自检
+
+```bash
+# Linux / macOS
+python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py doctor --json
+
+# Windows
+python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravity-codex-delegate\scripts\codex_runner.py" doctor --json
+```
+
+---
+
+## 3. 核心机制与编排策略
+
+### 3.1 动态 Preset 模型路由（零硬编码模型名）
+
+`codex_runner.py` 不在源码中硬编码具体 Codex 模型名，而是在运行时读取 `~/.codex/models_cache.json`（自动过滤隐藏/即将退役模型），按 `--preset` 动态解析当前可用最优模型：
+
+| Preset | 解析目标 | 默认 `--effort` | 典型适用场景 |
+| :--- | :--- | :--- | :--- |
+| `fast` | 轻量级活跃模型 | `medium` | 轻度编码、小型重构与单元测试（纯样板/Schema/文档直接交由 Gemini `flash_lite`/`flash`） |
+| `standard`（默认） | 主力编码模型 | `high` | 常规模块开发、缺陷修复与标准只读代码审查 |
+| `deep` | 旗舰复杂编码模型 | `high`（极端场景可加 `--effort xhigh`） | 复杂架构设计、并发锁/安全边界实现、红队审计及高难返工升级 |
+
+> 如审查打回或测试连续失败，主控在 `resume` 返工前会重新评估根因并动态升级 `--preset` 或 `--effort`，而非以同一低配档位盲目重试。
+
+### 3.2 扁平并行 vs. `--allow-codex-subagents`
+
+- **默认开启扁平并行**：Gemini 主控可同时启动多个平行的 `codex-worker --worktree` 实例分别处理互不重叠的子模块；每个写者在各自独立的 Git Worktree 中工作，绝不允许两个写者并发修改同一工作目录。
+- **默认禁用 Codex 内部嵌套子代理**：`codex_runner.py` 默认强制注入 `-c features.multi_agent=false -c features.multi_agent_v2=false`，避免“Gemini 多代理 × Codex 多代理”双层嵌套引发不可控 Token 消耗。仅在面对超大规模子系统且**经过用户明确授权**后，才可显式传入 `--allow-codex-subagents` 开启 `features.multi_agent_v2=true`。
+
+### 3.3 限定范围只读审查（Scoped Review）与 2 轮收敛闸门
+
+- `codex-reviewer` 必须通过 `--base <branch>`、`--uncommitted` 或 `--prompt` 中明确列出的文件路径（及行号范围）限定审查范围，禁止对全仓进行无边界盲扫。
+- 审查结果按 `P0`–`P3` 分级并给出 `approve` / `request_changes` / `blocked` 结论：
+  - 仅 **`P0` / `P1`** 问题触发强制返工（固定通过原写者的 `resume` 会话修复）；
+  - 最多允许 **2 轮跨模型返工闭环**，超出后由主控依据设计契约与自动化测试结果裁决或升级交由用户决策。
+
+### 3.4 5 层跨代理上下文共享
+
+1. **精简根目录 `AGENTS.md`（<= 100 行）**：仅沉淀仓库结构、规范与构建/测试入口。
+2. **单写者热交接状态 `.agents/state.md`（<= 60 行）**：仅由主控维护当前里程碑、接口契约与已变更文件。
+3. **限定范围任务包（Scoped Task Packets）**：明确目标文件列表与验收命令，避免子代理全仓漫游读盘。
+4. **固定会话复用（Warm Prefix Cache）**：Codex 侧通过 `resume`、Gemini 侧通过 `send_message` 延续既有会话。
+5. **仅返回结构化摘要（Summary-only Returns）**：完整 JSONL 事件流与冗长日志留在临时文件中，仅向主控回传 Schema JSON 与关键摘要。
+
+---
+
+## 4. 本地可视化演示与测试指南
+
+仓库内置 `demo/visual_demo.py`（搭配 `demo/sample-app/` 沙盒示例项目），可在**无 API Key 消耗的离线 Mock 模式**或**真实调用本地 Codex CLI 的 Live 模式**下体验完整编排与互审流程。
+
+### 4.1 在 `agy` CLI 终端中运行
+
+```bash
+# 1. 离线 Mock 模式：终端彩色展示环境体检、Preset 路由表、并行 Worktree 与互审全流程
+python3 demo/visual_demo.py --mock
+
+# 2. Live 模式：真实调用本地 Codex CLI 在沙盒项目上执行一轮端到端协同演示
+python3 demo/visual_demo.py --live
+```
+
+### 4.2 在 Antigravity Desktop App 中查看可视化报告
+
+`demo/visual_demo.py` 支持直接导出可在浏览器/侧栏打开的 **HTML 交互式仪表板** 与适合作为 **Antigravity Artifact** 展示的 **Markdown + Mermaid 报告**：
+
+```bash
+python3 demo/visual_demo.py --mock \
+  --html-report demo/reports/demo_report.html \
+  --markdown-report demo/reports/demo_report.md
+```
+
+- **HTML 仪表板（`--html-report`）**：生成独立的交互式 HTML 报告，在浏览器或 Antigravity 预览窗格中直观查看环境状态、Preset 解析映射、并行任务时间线与 P0–P3 审查结果。
+- **Markdown / Mermaid Artifact（`--markdown-report`）**：生成包含 Mermaid 流程图与结构化表格的 Markdown 报告，可直接作为 Antigravity 对话 Artifact 审阅。
+- **Starter Prompt Chip 一键触发**：安装插件后，Antigravity Desktop App 的起始建议提示（`suggestedPrompts`）会自动包含：
+  - *“运行本插件的本地可视化体检与演示，并用图表汇报动态预设和互审流程”*
+  点击该提示芯片即可让 Agent 自动运行可视化体检并生成图表汇报。
+
+---
+
+## 5. CI/CD 自动化工作流
+
+本仓库在 `.github/workflows/` 下配置了两套 GitHub Actions 工作流：
+
+- **[`ci.yml`](.github/workflows/ci.yml)**（`push` 到 `main` 或 `pull_request` 时触发）：
+  - 在 `ubuntu-latest`、`macos-latest`、`windows-latest` × Python `3.10` / `3.13` 矩阵上运行：
+    - `python -m unittest discover -s tests -v`
+    - `python -m unittest discover -s demo/sample-app -v`
+    - `python scripts/check_release.py`（发布规范与清单校验）
+    - `python demo/visual_demo.py --mock --no-color --html-report demo_report.html --markdown-report demo_report.md`
+    - 端到端安装脚本 `--dry-run` 与临时工作区安装/升级/卸载验证（Unix 使用 `scripts/install.sh`；Windows 使用 `scripts/install.ps1`）
+- **[`release.yml`](.github/workflows/release.yml)**（推送 `v*` 标签时触发）：
+  - 校验 SemVer 标签格式，并在只读 `validate` 作业中执行单元测试与 `python scripts/check_release.py --tag "$TAG_NAME"`
+  - 将纯净 `plugin/` 打包为 `dist/antigravity-codex-delegate-<tag>.zip`（保留脚本可执行权限位）并生成 `dist/SHA256SUMS.txt`
+  - 在独立的 `publish` 作业中通过 `softprops/action-gh-release@v2` 自动发布 GitHub Release
+
+---
+
+## 6. 许可证
+
+本项目基于 [Apache License 2.0](LICENSE)（`Apache-2.0`）开源。更多插件内部命令参数与任务包模板说明，请参阅 [plugin/README.md](plugin/README.md)。
