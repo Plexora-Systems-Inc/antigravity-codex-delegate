@@ -40,15 +40,50 @@ Prerequisites:
 
 Choose any of the three installation methods below:
 
-### Option 1: Install via Antigravity CLI (Recommended)
+### Option 1: One-Line Remote Install (Recommended — No Clone Needed)
+
+Automatically downloads the latest GitHub Release (verifying `SHA256SUMS.txt` and falling back to the `main` branch archive if no release exists yet), installs atomically, and prints a **0-token offline health check & preset resolution report**:
+
+#### macOS / Linux (`curl`)
+
+```bash
+# Global install (~/.gemini/config/plugins/antigravity-codex-delegate) + 0-token check
+curl -fsSL https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.sh | bash
+
+# Install into a project workspace or pin a release tag
+curl -fsSL https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.sh | bash -s -- --workspace /path/to/your/project --version v0.1.0
+```
+
+#### Windows PowerShell (`irm | iex`)
+
+```powershell
+# Global install ($HOME\.gemini\config\plugins\antigravity-codex-delegate) + 0-token check
+irm https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.ps1 | iex
+
+# Install into a project workspace or pin a release tag
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.ps1))) -Workspace C:\path\to\your\project -Version v0.1.0
+```
+
+> Pass `--no-check` (`-NoCheck` on Windows) to skip the post-install summary, or `--dry-run` (`-DryRun`) to preview without downloading or modifying disk.
+
+### Option 2: Install from a Local Checkout (Antigravity CLI or Installer Script)
 
 From the repository root:
 
 ```bash
+# Via Antigravity CLI
 agy plugin install ./plugin
+
+# Or via local installer script (supports --dry-run, --workspace, --no-check, --uninstall)
+./scripts/install.sh
 ```
 
-### Option 2: Install from a GitHub Release Archive
+```powershell
+# Windows local installer script
+pwsh -NoProfile -File .\scripts\install.ps1
+```
+
+### Option 3: Install from a GitHub Release Archive
 
 Download `antigravity-codex-delegate-v<version>.zip` and `SHA256SUMS.txt` from [Releases](../../releases), verify the SHA-256 checksum, and extract into your plugin directory:
 
@@ -57,41 +92,7 @@ Download `antigravity-codex-delegate-v<version>.zip` and `SHA256SUMS.txt` from [
   - Windows: `%USERPROFILE%\.gemini\config\plugins\antigravity-codex-delegate`
 - **Workspace install path**: `<workspace>/.agents/plugins/antigravity-codex-delegate`
 
-### Option 3: Use the Repository Installer Scripts (with `--dry-run` & `--uninstall`)
-
-#### macOS / Linux (`scripts/install.sh`)
-
-```bash
-# Preview installation steps without modifying disk
-./scripts/install.sh --dry-run
-
-# Global install (defaults to ~/.gemini/config/plugins/antigravity-codex-delegate)
-./scripts/install.sh
-
-# Install into a project workspace (<DIR>/.agents/plugins/antigravity-codex-delegate)
-./scripts/install.sh --workspace /path/to/your/project
-
-# Uninstall
-./scripts/install.sh --uninstall
-```
-
-#### Windows PowerShell (`scripts/install.ps1`)
-
-```powershell
-# Preview installation steps without modifying disk
-pwsh -NoProfile -File .\scripts\install.ps1 -DryRun
-
-# Global install (defaults to $HOME\.gemini\config\plugins\antigravity-codex-delegate)
-pwsh -NoProfile -File .\scripts\install.ps1
-
-# Install into a project workspace (<Workspace>\.agents\plugins\antigravity-codex-delegate)
-pwsh -NoProfile -File .\scripts\install.ps1 -Workspace C:\path\to\your\project
-
-# Uninstall
-pwsh -NoProfile -File .\scripts\install.ps1 -Uninstall
-```
-
-### Post-Install Health Check
+### Manual 0-Token Health Check
 
 ```bash
 # Linux / macOS
@@ -173,13 +174,13 @@ python3 demo/visual_demo.py --mock \
 
 Two GitHub Actions workflows are configured under `.github/workflows/`:
 
-- **[`ci.yml`](.github/workflows/ci.yml)** (runs on `push` to `main` and `pull_request`):
-  - Matrix across `ubuntu-latest`, `macos-latest`, and `windows-latest` × Python `3.10` and `3.13`:
+- **[`ci.yml`](.github/workflows/ci.yml)** (runs on `push` to `main` and `pull_request`, with `concurrency` cancellation):
+  - 4-job cross-platform matrix: `ubuntu-latest` (Python `3.10`, `3.13`), `macos-15` (Python `3.13`), and `windows-latest` (Python `3.13`):
     - `python -m unittest discover -s tests -v`
     - `python -m unittest discover -s demo/sample-app -v`
     - `python scripts/check_release.py`
     - `python demo/visual_demo.py --mock --no-color --html-report demo_report.html --markdown-report demo_report.md`
-    - End-to-end installer dry-run and temp-workspace install / upgrade / uninstall verification (`scripts/install.sh` on Unix, `scripts/install.ps1` on Windows)
+    - End-to-end installer dry-run, piped remote dry-run, and temp-workspace install / upgrade / uninstall verification (`scripts/install.sh` on Unix, `scripts/install.ps1` on Windows)
 - **[`release.yml`](.github/workflows/release.yml)** (runs on pushing a `v*` tag):
   - Validates SemVer tag format, runs unit tests and `python scripts/check_release.py --tag "$TAG_NAME"` in a read-only `validate` job
   - Packages the clean `plugin/` directory into `dist/antigravity-codex-delegate-<tag>.zip` (preserving executable bits) alongside `dist/SHA256SUMS.txt`

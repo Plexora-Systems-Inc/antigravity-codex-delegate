@@ -40,15 +40,50 @@ User ──▶ Antigravity Gemini (Lead Orchestrator: 需求对齐 / 架构设�
 
 提供三种安装方式，按需任选其一：
 
-### 方式一：通过 Antigravity CLI 直接安装（推荐）
+### 方式一：全平台一键远程安装（推荐，无需手动下载或 Clone）
+
+自动从 GitHub Releases 下载最新版本（校验 `SHA256SUMS.txt`；若尚未发布 Release 则自动回退到 `main` 分支归档），原子化替换安装，并在结束时**自动运行零 Token 消费的本地自检面板与 Preset 解析汇报**：
+
+#### macOS / Linux (`curl`)
+
+```bash
+# 全局安装（~/.gemini/config/plugins/antigravity-codex-delegate）并输出 0 Token 自检报告
+curl -fsSL https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.sh | bash
+
+# 安装到指定项目工作区或指定 Release 版本
+curl -fsSL https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.sh | bash -s -- --workspace /path/to/your/project --version v0.1.0
+```
+
+#### Windows PowerShell (`irm | iex`)
+
+```powershell
+# 全局安装（$HOME\.gemini\config\plugins\antigravity-codex-delegate）并输出 0 Token 自检报告
+irm https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.ps1 | iex
+
+# 安装到指定项目工作区或指定 Release 版本
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Plexora-Systems-Inc/antigravity-codex-delegate/main/scripts/install.ps1))) -Workspace C:\path\to\your\project -Version v0.1.0
+```
+
+> 传入 `--no-check`（Windows 为 `-NoCheck`）可跳过安装后自检；传入 `--dry-run`（`-DryRun`）可仅预览步骤而不下载或修改磁盘。
+
+### 方式二：从本地仓库安装（Antigravity CLI 或本地安装脚本）
 
 在仓库根目录执行：
 
 ```bash
+# 通过 Antigravity CLI 安装
 agy plugin install ./plugin
+
+# 或使用本地安装脚本（支持 --dry-run / --workspace / --no-check / --uninstall）
+./scripts/install.sh
 ```
 
-### 方式二：通过 GitHub Release 压缩包安装
+```powershell
+# Windows 本地安装脚本
+pwsh -NoProfile -File .\scripts\install.ps1
+```
+
+### 方式三：手动下载 GitHub Release 压缩包安装
 
 从 [Releases](../../releases) 下载 `antigravity-codex-delegate-v<version>.zip` 与 `SHA256SUMS.txt`，校验 SHA-256 后解压至插件目录：
 
@@ -57,41 +92,7 @@ agy plugin install ./plugin
   - Windows：`%USERPROFILE%\.gemini\config\plugins\antigravity-codex-delegate`
 - **工作区级安装路径**：`<workspace>/.agents/plugins/antigravity-codex-delegate`
 
-### 方式三：使用仓库自带安装脚本（支持 `--dry-run` 与 `--uninstall`）
-
-#### macOS / Linux (`scripts/install.sh`)
-
-```bash
-# 预览安装步骤（不修改磁盘）
-./scripts/install.sh --dry-run
-
-# 全局安装（默认安装到 ~/.gemini/config/plugins/antigravity-codex-delegate）
-./scripts/install.sh
-
-# 安装到指定项目工作区（<DIR>/.agents/plugins/antigravity-codex-delegate）
-./scripts/install.sh --workspace /path/to/your/project
-
-# 卸载
-./scripts/install.sh --uninstall
-```
-
-#### Windows PowerShell (`scripts/install.ps1`)
-
-```powershell
-# 预览安装步骤（不修改磁盘）
-pwsh -NoProfile -File .\scripts\install.ps1 -DryRun
-
-# 全局安装（默认安装到 $HOME\.gemini\config\plugins\antigravity-codex-delegate）
-pwsh -NoProfile -File .\scripts\install.ps1
-
-# 安装到指定项目工作区（<Workspace>\.agents\plugins\antigravity-codex-delegate）
-pwsh -NoProfile -File .\scripts\install.ps1 -Workspace C:\path\to\your\project
-
-# 卸载
-pwsh -NoProfile -File .\scripts\install.ps1 -Uninstall
-```
-
-### 安装后自检
+### 手动零 Token 自检命令
 
 ```bash
 # Linux / macOS
@@ -175,13 +176,13 @@ python3 demo/visual_demo.py --mock \
 
 本仓库在 `.github/workflows/` 下配置了两套 GitHub Actions 工作流：
 
-- **[`ci.yml`](.github/workflows/ci.yml)**（`push` 到 `main` 或 `pull_request` 时触发）：
-  - 在 `ubuntu-latest`、`macos-latest`、`windows-latest` × Python `3.10` / `3.13` 矩阵上运行：
+- **[`ci.yml`](.github/workflows/ci.yml)**（`push` 到 `main` 或 `pull_request` 时触发，含 `concurrency` 并发取消）：
+  - 在 4 组精简跨平台矩阵上运行：`ubuntu-latest`（Python `3.10` / `3.13`）、`macos-15`（Python `3.13`）、`windows-latest`（Python `3.13`）：
     - `python -m unittest discover -s tests -v`
     - `python -m unittest discover -s demo/sample-app -v`
     - `python scripts/check_release.py`（发布规范与清单校验）
     - `python demo/visual_demo.py --mock --no-color --html-report demo_report.html --markdown-report demo_report.md`
-    - 端到端安装脚本 `--dry-run` 与临时工作区安装/升级/卸载验证（Unix 使用 `scripts/install.sh`；Windows 使用 `scripts/install.ps1`）
+    - 端到端安装脚本 `--dry-run`、管道远程 `--dry-run` 与临时工作区安装/升级/卸载验证（Unix 使用 `scripts/install.sh`；Windows 使用 `scripts/install.ps1`）
 - **[`release.yml`](.github/workflows/release.yml)**（推送 `v*` 标签时触发）：
   - 校验 SemVer 标签格式，并在只读 `validate` 作业中执行单元测试与 `python scripts/check_release.py --tag "$TAG_NAME"`
   - 将纯净 `plugin/` 打包为 `dist/antigravity-codex-delegate-<tag>.zip`（保留脚本可执行权限位）并生成 `dist/SHA256SUMS.txt`
