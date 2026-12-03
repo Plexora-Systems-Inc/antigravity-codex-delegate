@@ -177,7 +177,7 @@ python3 demo/visual_demo.py --mock \
 本仓库在 `.github/workflows/` 下配置了两套 GitHub Actions 工作流：
 
 - **[`ci.yml`](.github/workflows/ci.yml)**（`push` 到 `main` 或 `pull_request` 时触发，含 `concurrency` 并发取消）：
-  - 在 4 组精简跨平台矩阵上运行：`ubuntu-latest`（Python `3.10` / `3.13`）、`macos-14`（Python `3.13`）、`windows-latest`（Python `3.13`）：
+  - 在 4 组精简跨平台矩阵上运行：`ubuntu-latest`（Python `3.10` / `3.13`）、`macos-15`（Python `3.13`）、`windows-latest`（Python `3.13`）：
     - `python -m unittest discover -s tests -v`
     - `python -m unittest discover -s demo/sample-app -v`
     - `python scripts/check_release.py`（发布规范与清单校验）

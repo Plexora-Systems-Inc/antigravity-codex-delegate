@@ -175,7 +175,7 @@ python3 demo/visual_demo.py --mock \
 Two GitHub Actions workflows are configured under `.github/workflows/`:
 
 - **[`ci.yml`](.github/workflows/ci.yml)** (runs on `push` to `main` and `pull_request`, with `concurrency` cancellation):
-  - 4-job cross-platform matrix: `ubuntu-latest` (Python `3.10`, `3.13`), `macos-14` (Python `3.13`), and `windows-latest` (Python `3.13`):
+  - 4-job cross-platform matrix: `ubuntu-latest` (Python `3.10`, `3.13`), `macos-15` (Python `3.13`), and `windows-latest` (Python `3.13`):
     - `python -m unittest discover -s tests -v`
     - `python -m unittest discover -s demo/sample-app -v`
     - `python scripts/check_release.py`
