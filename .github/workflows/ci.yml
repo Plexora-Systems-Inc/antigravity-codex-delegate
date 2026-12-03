@@ -5,13 +5,16 @@ on:
     branches:
       - main
   pull_request:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-fast:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -22,8 +25,6 @@ jobs:
           - os: ubuntu-latest
             python-version: "3.10"
           - os: ubuntu-latest
-            python-version: "3.13"
-          - os: macos-15
             python-version: "3.13"
           - os: windows-latest
             python-version: "3.13"
@@ -76,3 +77,42 @@ jobs:
           pwsh -NoProfile -File scripts/install.ps1 -Workspace $tmpWs -Uninstall
           if (Test-Path (Join-Path $tmpWs ".agents\plugins\antigravity-codex-delegate")) { exit 1 }
           Remove-Item -LiteralPath $tmpWs -Recurse -Force
+
+  test-macos-offpeak:
+    name: Test macOS (macos-15, Python 3.13)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run plugin runner unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run sample-app unit tests
+        run: python -m unittest discover -s demo/sample-app -v
+
+      - name: Run release integrity check
+        run: python scripts/check_release.py
+
+      - name: Run visual demo in mock mode
+        run: python demo/visual_demo.py --mock --no-color --html-report demo_report.html --markdown-report demo_report.md
+
+      - name: Verify Unix installer (syntax, dry-run, piped remote dry-run, install/upgrade/uninstall)
+        run: |
+          bash -n scripts/install.sh
+          ./scripts/install.sh --dry-run
+          cat scripts/install.sh | bash -s -- --dry-run
+          TMP_WS="$(mktemp -d)"
+          ./scripts/install.sh --workspace "$TMP_WS"
+          test -x "$TMP_WS/.agents/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py"
+          ./scripts/install.sh --workspace "$TMP_WS" --no-check
+          ./scripts/install.sh --workspace "$TMP_WS" --uninstall
+          test ! -e "$TMP_WS/.agents/plugins/antigravity-codex-delegate"
+          rm -rf "$TMP_WS"
