@@ -79,8 +79,8 @@ agy plugin install ./plugin
 ```
 
 ```powershell
-# Windows 本地安装脚本
-pwsh -NoProfile -File .\scripts\install.ps1
+# Windows 本地安装脚本（兼容系统自带 powershell 与 pwsh）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 ### 方式三：手动下载 GitHub Release 压缩包安装
@@ -94,11 +94,15 @@ pwsh -NoProfile -File .\scripts\install.ps1
 
 ### 手动零 Token 自检命令
 
-```bash
-# Linux / macOS
-python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py doctor --json
+#### macOS / Linux（`python3`）
 
-# Windows
+```bash
+python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py doctor --json
+```
+
+#### Windows PowerShell（`python` 或 `py -3`）
+
+```powershell
 python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravity-codex-delegate\scripts\codex_runner.py" doctor --json
 ```
 
@@ -142,11 +146,17 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 ## 4. 本地可视化演示与测试指南
 
-仓库内置 `demo/visual_demo.py`（搭配 `demo/sample-app/` 沙盒示例项目），可在**无 API Key 消耗的离线 Mock 模式**或**真实调用本地 Codex CLI 的 Live 模式**下体验完整编排与互审流程。
+可视化演示脚本 `visual_demo.py`（搭配 `sample-app/` 沙盒示例项目）**已直接内置在可安装插件包中**（`skills/antigravity-codex-delegate/scripts/visual_demo.py`），同时在仓库根目录提供 `demo/visual_demo.py` 入口。即使通过一键脚本安装、未 clone 完整仓库，也可在**零 Token 的离线 Mock 模式**或**真实调用本地 Codex CLI 的 Live 模式**下体验完整编排与互审流程。
 
 ### 4.1 在 `agy` CLI 终端中运行
 
+#### macOS / Linux（`python3`）
+
 ```bash
+# 从全局已安装插件目录直接运行（无需 clone 仓库）
+python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/visual_demo.py --mock
+
+# 或在仓库根目录运行：
 # 1. 离线 Mock 模式：终端彩色展示环境体检、Preset 路由表、并行 Worktree 与互审全流程
 python3 demo/visual_demo.py --mock
 
@@ -154,14 +164,36 @@ python3 demo/visual_demo.py --mock
 python3 demo/visual_demo.py --live
 ```
 
+#### Windows PowerShell（`python` 或 `py -3`）
+
+```powershell
+# 从全局已安装插件目录直接运行（无需 clone 仓库）
+python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravity-codex-delegate\scripts\visual_demo.py" --mock
+
+# 或在仓库根目录运行：
+# 1. 离线 Mock 模式
+python demo\visual_demo.py --mock
+
+# 2. Live 模式
+python demo\visual_demo.py --live
+```
+
 ### 4.2 在 Antigravity Desktop App 中查看可视化报告
 
-`demo/visual_demo.py` 支持直接导出可在浏览器/侧栏打开的 **HTML 交互式仪表板** 与适合作为 **Antigravity Artifact** 展示的 **Markdown + Mermaid 报告**：
+`visual_demo.py` 支持直接导出可在浏览器/侧栏打开的 **HTML 交互式仪表板** 与适合作为 **Antigravity Artifact** 展示的 **Markdown + Mermaid 报告**：
 
 ```bash
+# macOS / Linux
 python3 demo/visual_demo.py --mock \
   --html-report demo/reports/demo_report.html \
   --markdown-report demo/reports/demo_report.md
+```
+
+```powershell
+# Windows PowerShell
+python demo\visual_demo.py --mock `
+  --html-report demo\reports\demo_report.html `
+  --markdown-report demo\reports\demo_report.md
 ```
 
 - **HTML 仪表板（`--html-report`）**：生成独立的交互式 HTML 报告，在浏览器或 Antigravity 预览窗格中直观查看环境状态、Preset 解析映射、并行任务时间线与 P0–P3 审查结果。
@@ -176,13 +208,14 @@ python3 demo/visual_demo.py --mock \
 
 本仓库在 `.github/workflows/` 下配置了两套 GitHub Actions 工作流：
 
-- **[`ci.yml`](.github/workflows/ci.yml)**（`push` 到 `main` 或 `pull_request` 时触发，含 `concurrency` 并发取消）：
-  - 在 4 组精简跨平台矩阵上运行：`ubuntu-latest`（Python `3.10` / `3.13`）、`macos-15`（Python `3.13`）、`windows-latest`（Python `3.13`）：
+- **[`ci.yml`](.github/workflows/ci.yml)**（含 `concurrency` 并发取消）：
+  - **`test-fast`**（每次 `push` 到 `main` 或 `pull_request` 时运行，覆盖 `ubuntu-latest` Python `3.10` / `3.13` 与 `windows-latest` Python `3.13`）：
     - `python -m unittest discover -s tests -v`
     - `python -m unittest discover -s demo/sample-app -v`
     - `python scripts/check_release.py`（发布规范与清单校验）
     - `python demo/visual_demo.py --mock --no-color --html-report demo_report.html --markdown-report demo_report.md`
     - 端到端安装脚本 `--dry-run`、管道远程 `--dry-run` 与临时工作区安装/升级/卸载验证（Unix 使用 `scripts/install.sh`；Windows 使用 `scripts/install.ps1`）
+  - **`test-macos-offpeak`**（`macos-15` Python `3.13`，通过每日错峰 `schedule` 定时与手动 `workflow_dispatch` 触发，避免 PR 被 macOS 队列阻塞）
 - **[`release.yml`](.github/workflows/release.yml)**（推送 `v*` 标签时触发）：
   - 校验 SemVer 标签格式，并在只读 `validate` 作业中执行单元测试与 `python scripts/check_release.py --tag "$TAG_NAME"`
   - 将纯净 `plugin/` 打包为 `dist/antigravity-codex-delegate-<tag>.zip`（保留脚本可执行权限位）并生成 `dist/SHA256SUMS.txt`

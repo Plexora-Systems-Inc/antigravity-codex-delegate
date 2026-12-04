@@ -79,8 +79,8 @@ agy plugin install ./plugin
 ```
 
 ```powershell
-# Windows local installer script
-pwsh -NoProfile -File .\scripts\install.ps1
+# Windows local installer script (works with built-in powershell or pwsh)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
 ### Option 3: Install from a GitHub Release Archive
@@ -94,11 +94,15 @@ Download `antigravity-codex-delegate-v<version>.zip` and `SHA256SUMS.txt` from [
 
 ### Manual 0-Token Health Check
 
-```bash
-# Linux / macOS
-python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py doctor --json
+#### macOS / Linux (`python3`)
 
-# Windows
+```bash
+python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py doctor --json
+```
+
+#### Windows PowerShell (`python` or `py -3`)
+
+```powershell
 python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravity-codex-delegate\scripts\codex_runner.py" doctor --json
 ```
 
@@ -142,11 +146,17 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 ## 4. Local Visual Demo & Testing Guide
 
-The repository includes `demo/visual_demo.py` (paired with the sandbox project `demo/sample-app/`), allowing you to inspect the full orchestration and review loop in either **zero-cost offline `--mock` mode** or **end-to-end `--live` mode** using your local Codex CLI.
+The self-contained visual demo (`visual_demo.py` + `sample-app/`) is **packaged directly inside the installed plugin** (`skills/antigravity-codex-delegate/scripts/visual_demo.py`) and is also exposed at the repository root via `demo/visual_demo.py`, letting you test in **zero-token `--mock` mode** or **end-to-end `--live` mode** even after a one-line remote install without cloning the repo.
 
 ### 4.1 Run in `agy` CLI
 
+#### macOS / Linux (`python3`)
+
 ```bash
+# Run directly from the globally installed plugin (no repo clone required)
+python3 ~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/visual_demo.py --mock
+
+# Or from a repository checkout:
 # 1. Offline Mock mode: colored terminal dashboard for doctor, presets, parallel worktrees & review loop
 python3 demo/visual_demo.py --mock
 
@@ -154,14 +164,36 @@ python3 demo/visual_demo.py --mock
 python3 demo/visual_demo.py --live
 ```
 
+#### Windows PowerShell (`python` or `py -3`)
+
+```powershell
+# Run directly from the globally installed plugin (no repo clone required)
+python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravity-codex-delegate\scripts\visual_demo.py" --mock
+
+# Or from a repository checkout:
+# 1. Offline Mock mode
+python demo\visual_demo.py --mock
+
+# 2. Live mode
+python demo\visual_demo.py --live
+```
+
 ### 4.2 Inspect Visual Reports in Antigravity Desktop App
 
-`demo/visual_demo.py` exports both a self-contained **interactive HTML dashboard** and a **Markdown + Mermaid report** suitable for Antigravity Artifacts:
+`visual_demo.py` exports both a self-contained **interactive HTML dashboard** and a **Markdown + Mermaid report** suitable for Antigravity Artifacts:
 
 ```bash
+# macOS / Linux
 python3 demo/visual_demo.py --mock \
   --html-report demo/reports/demo_report.html \
   --markdown-report demo/reports/demo_report.md
+```
+
+```powershell
+# Windows PowerShell
+python demo\visual_demo.py --mock `
+  --html-report demo\reports\demo_report.html `
+  --markdown-report demo\reports\demo_report.md
 ```
 
 - **HTML Dashboard (`--html-report`)**: Self-contained responsive dashboard showing environment health, preset mappings, worktree isolation, token/cache-hit bars, and `P0`–`P3` review findings.
@@ -174,13 +206,14 @@ python3 demo/visual_demo.py --mock \
 
 Two GitHub Actions workflows are configured under `.github/workflows/`:
 
-- **[`ci.yml`](.github/workflows/ci.yml)** (runs on `push` to `main` and `pull_request`, with `concurrency` cancellation):
-  - 4-job cross-platform matrix: `ubuntu-latest` (Python `3.10`, `3.13`), `macos-15` (Python `3.13`), and `windows-latest` (Python `3.13`):
+- **[`ci.yml`](.github/workflows/ci.yml)** (with `concurrency` cancellation):
+  - **`test-fast`** (runs on every `push` to `main` and `pull_request` across `ubuntu-latest` Python `3.10` / `3.13` and `windows-latest` Python `3.13`):
     - `python -m unittest discover -s tests -v`
     - `python -m unittest discover -s demo/sample-app -v`
     - `python scripts/check_release.py`
     - `python demo/visual_demo.py --mock --no-color --html-report demo_report.html --markdown-report demo_report.md`
     - End-to-end installer dry-run, piped remote dry-run, and temp-workspace install / upgrade / uninstall verification (`scripts/install.sh` on Unix, `scripts/install.ps1` on Windows)
+  - **`test-macos-offpeak`** (`macos-15` Python `3.13`, runs on daily off-peak `schedule` and manual `workflow_dispatch`) to keep PR checks fast without blocking on macOS runner queues
 - **[`release.yml`](.github/workflows/release.yml)** (runs on pushing a `v*` tag):
   - Validates SemVer tag format, runs unit tests and `python scripts/check_release.py --tag "$TAG_NAME"` in a read-only `validate` job
   - Packages the clean `plugin/` directory into `dist/antigravity-codex-delegate-<tag>.zip` (preserving executable bits) alongside `dist/SHA256SUMS.txt`
