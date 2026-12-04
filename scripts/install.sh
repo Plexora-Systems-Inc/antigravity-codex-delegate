@@ -262,7 +262,8 @@ print("│ Token cost   : 0 tokens (local offline verification)")
 print("├──────────────────────────────────────────────────────────────────────────")
 print("│ Next steps:")
 print("│   1. Verify Antigravity registration : agy plugin list")
-print("│   2. Run offline visual demo (0 tok) : python3 demo/visual_demo.py --mock")
+demo_path = runner_path.parent / "visual_demo.py"
+print(f'│   2. Run offline visual demo (0 tok) : python3 "{demo_path}" --mock')
 print("│   3. Open a NEW Antigravity conversation to load the installed plugin")
 print("└──────────────────────────────────────────────────────────────────────────")
 PY
@@ -502,6 +503,9 @@ find "$STAGING_DIR" -name ".DS_Store" -type f -delete 2>/dev/null || true
 
 STAGED_RUNNER="$STAGING_DIR/$RUNNER_REL"
 chmod +x "$STAGED_RUNNER"
+if [[ -f "$STAGING_DIR/skills/antigravity-codex-delegate/scripts/visual_demo.py" ]]; then
+  chmod +x "$STAGING_DIR/skills/antigravity-codex-delegate/scripts/visual_demo.py"
+fi
 python3 -c 'import pathlib, sys; compile(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"), sys.argv[1], "exec")' "$STAGED_RUNNER"
 
 if [[ -e "$TARGET_DIR" ]]; then

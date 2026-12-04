@@ -340,7 +340,8 @@ print("| Token cost   : 0 tokens (local offline verification)")
 print("+--------------------------------------------------------------------------")
 print("| Next steps:")
 print("|   1. Verify Antigravity registration : agy plugin list")
-print("|   2. Run offline visual demo (0 tok) : python demo/visual_demo.py --mock")
+demo_path = runner_path.parent / "visual_demo.py"
+print(f'|   2. Run offline visual demo (0 tok) : python "{demo_path}" --mock')
 print("|   3. Open a NEW Antigravity conversation to load the installed plugin")
 print("+--------------------------------------------------------------------------")
 '@

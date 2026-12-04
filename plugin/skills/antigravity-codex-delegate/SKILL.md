@@ -14,14 +14,16 @@ For routine single-file edits or simple Q&A, handle the request directly without
 
 ## Runner Path & Pre-flight
 
-Invoke `scripts/codex_runner.py` from this skill directory (default global install path: `~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py`). When delegating to `codex-worker` or `codex-reviewer`, pass the resolved path in the prompt if running from a non-default location.
+Invoke `scripts/codex_runner.py` from this skill directory (default global install path: `~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py`). The self-contained visual diagnostic and demo script lives alongside it at `scripts/visual_demo.py` (using `resources/sample-app/`). When delegating to `codex-worker` or `codex-reviewer`, pass the resolved runner path in the prompt if running from a non-default location.
 
-Quick environment & dynamic preset inventory checks:
+Quick environment, dynamic preset, and offline visual checks (0 API tokens):
 
 ```bash
-RUNNER=~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts/codex_runner.py
+SKILL_SCRIPTS=~/.gemini/config/plugins/antigravity-codex-delegate/skills/antigravity-codex-delegate/scripts
+RUNNER="$SKILL_SCRIPTS/codex_runner.py"
 python3 "$RUNNER" doctor --json
 python3 "$RUNNER" list-models
+python3 "$SKILL_SCRIPTS/visual_demo.py" --mock
 ```
 
 ---
