@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Validate release metadata and repository policy."""
+from __future__ import annotations
+
 import argparse
+import ast
 import json
-import re
 from pathlib import Path
+import re
+from typing import Any
 
 SEMVER = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
@@ -13,12 +17,12 @@ SEMVER = re.compile(
 TOOLS = {"read_file", "write_file", "edit_file", "run_command", "manage_task", "send_message", "search_web"}
 
 
-def frontmatter(text):
+def frontmatter(text: str) -> str:
     match = re.match(r"\A---[ \t]*\n(.*?)^---[ \t]*$", text, re.M | re.S)
     return match.group(1) if match else ""
 
 
-def declared_tools(text):
+def declared_tools(text: str) -> set[str]:
     """Read the tools sequence from the repository's YAML frontmatter format."""
     header = frontmatter(text)
     if len(re.findall(r"^tools[ \t]*:", header, re.M)) != 1:
@@ -49,14 +53,14 @@ def declared_tools(text):
     raise ValueError("missing frontmatter tools sequence")
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--tag")
     args = parser.parse_args()
     root = args.repo_root.resolve()
-    checks = []
-    def check(name, condition, detail=""):
+    checks: list[tuple[str, bool, str]] = []
+    def check(name: str, condition: object, detail: str = "") -> None:
         checks.append((name, bool(condition), detail))
     plugin = root / "plugin"
     manifest_path = plugin / "plugin.json"
@@ -82,7 +86,7 @@ def main():
     check("no leaked personal absolute paths", not leaked, ", ".join(leaked))
     schemas = list((plugin / "skills/antigravity-codex-delegate/resources").glob("*.schema.json"))
     schema_ok = len(schemas) == 2
-    def visit(node):
+    def visit(node: Any) -> None:
         nonlocal schema_ok
         if isinstance(node, dict):
             if node.get("type") == "object" or "properties" in node:
@@ -115,9 +119,47 @@ def main():
         except (OSError, ValueError) as error:
             invalid_agents.append(f"{path.name} ({error})")
     check("agent tools are valid and reviewer is read-only", not invalid_agents, ", ".join(invalid_agents))
-    runner = plugin / "skills/antigravity-codex-delegate/scripts/codex_runner.py"
-    text = runner.read_text(encoding="utf-8") if runner.is_file() else ""
-    check("runner avoids shell=True, eval, and bypass flags", "shell=True" not in text and "eval(" not in text and "--dangerously-bypass-" not in text)
+    scripts_dir = plugin / "skills/antigravity-codex-delegate/scripts"
+    mcp_dir = plugin / "mcp"
+    py_scripts = (
+        (sorted(scripts_dir.glob("*.py")) if scripts_dir.is_dir() else [])
+        + (sorted(mcp_dir.glob("*.py")) if mcp_dir.is_dir() else [])
+    )
+    unsafe_scripts = []
+    for script_path in py_scripts:
+        text = script_path.read_text(encoding="utf-8")
+        if "shell=True" in text or "eval(" in text or "--dangerously-bypass-" in text:
+            unsafe_scripts.append(script_path.name)
+    check("scripts avoid shell=True, eval, and bypass flags", bool(py_scripts) and not unsafe_scripts, ", ".join(unsafe_scripts))
+    mcp_cfg_path = plugin / "mcp_config.json"
+    mcp_ok = False
+    if mcp_cfg_path.is_file() and (mcp_dir / "dashboard_server.py").is_file() and (mcp_dir / "dashboard.html").is_file():
+        try:
+            mcp_cfg = json.loads(mcp_cfg_path.read_text(encoding="utf-8"))
+            mcp_ok = isinstance(mcp_cfg.get("mcpServers"), dict) and "delegate_dashboard" in mcp_cfg["mcpServers"]
+        except (OSError, ValueError):
+            mcp_ok = False
+    check("mcp_config.json and dashboard MCP App assets exist", mcp_ok)
+
+    untyped_files: list[str] = []
+    for py_path in sorted(root.rglob("*.py")):
+        if ".git" in py_path.parts or "__pycache__" in py_path.parts:
+            continue
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        missing_hints = False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                fn_args = [a for a in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs) if a.arg not in ("self", "cls")]
+                if node.args.vararg:
+                    fn_args.append(node.args.vararg)
+                if node.args.kwarg:
+                    fn_args.append(node.args.kwarg)
+                if node.returns is None or any(a.annotation is None for a in fn_args):
+                    missing_hints = True
+                    break
+        if missing_hints:
+            untyped_files.append(str(py_path.relative_to(root)))
+    check("all Python scripts include full type hints", not untyped_files, ", ".join(untyped_files))
     failed = False
     for name, ok, detail in checks:
         print(("PASS" if ok else "FAIL") + "  " + name + (": " + detail if detail else ""))

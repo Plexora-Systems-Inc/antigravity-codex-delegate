@@ -2,10 +2,11 @@
 
 import time
 from collections import defaultdict, deque
+from typing import Callable
 
 
 class SlidingWindowRateLimiter:
-    def __init__(self, max_requests: int, window_sec: float, clock=time.monotonic):
+    def __init__(self, max_requests: int, window_sec: float, clock: Callable[[], float] = time.monotonic) -> None:
         self.max_requests = max_requests
         self.window_sec = window_sec
         self.clock = clock

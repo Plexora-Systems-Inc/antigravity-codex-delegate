@@ -297,6 +297,11 @@ def run_json_cmd(cmd):
 
 doc_rc, doctor, doc_err = run_json_cmd([sys.executable, str(runner_path), "doctor", "--json"])
 mod_rc, models, mod_err = run_json_cmd([sys.executable, str(runner_path), "list-models", "--json"])
+quota_router_path = runner_path.parent / "quota_router.py"
+qr_rc, qplan, qr_err = (
+    run_json_cmd([sys.executable, str(quota_router_path), "status", "--json"])
+    if quota_router_path.is_file() else (1, {}, "")
+)
 
 presets = models.get("presets") or doctor.get("presets") or {}
 codex_bin = doctor.get("codex_bin") or ""
@@ -336,13 +341,29 @@ elif mod_rc != 0 and mod_err:
 else:
     print("| Presets      : [INFO] Will resolve from ~/.codex/models_cache.json on first Codex login")
 
+if qr_rc == 0 and isinstance(qplan, dict) and qplan.get("ok"):
+    pools = qplan.get("pools", {})
+    gem = pools.get("gemini", {})
+    tp = pools.get("third_party", {})
+    res3p = tp.get("resolved", {})
+    if qplan.get("agy_available"):
+        g5 = "n/a" if gem.get("five_hour") is None else f"{gem['five_hour']:.0%}"
+        gw = "n/a" if gem.get("weekly") is None else f"{gem['weekly']:.0%}"
+        t5 = "n/a" if tp.get("five_hour") is None else f"{tp['five_hour']:.0%}"
+        tw = "n/a" if tp.get("weekly") is None else f"{tp['weekly']:.0%}"
+        print(f"| 3-Pool Quota : Gemini {qplan.get('gemini_zone', 'unknown').upper()} (5h={g5}, wk={gw}) | Built-in 3P (5h={t5}, wk={tw})")
+        print(f"| 3P Routing   : Claude>=medium -> fast={res3p.get('claude_fast')} | std={res3p.get('claude_standard')} | failover={res3p.get('coordinator_failover')}")
+    else:
+        print("| 3-Pool Quota : [INFO] agy CLI not in PATH (Codex + Gemini subagents ready)")
+
 print("| Token cost   : 0 tokens (local offline verification)")
 print("+--------------------------------------------------------------------------")
 print("| Next steps:")
 print("|   1. Verify Antigravity registration : agy plugin list")
 demo_path = runner_path.parent / "visual_demo.py"
 print(f'|   2. Run offline visual demo (0 tok) : python "{demo_path}" --mock')
-print("|   3. Open a NEW Antigravity conversation to load the installed plugin")
+print("|   3. Open MCP App UI (0 LLM tokens)  : Antigravity App side pane '+' -> Codex Delegate")
+print("|   4. Open a NEW Antigravity conversation to load the installed plugin")
 print("+--------------------------------------------------------------------------")
 '@
     $pyArgs = @($PythonCmd.Prefix + @("-c", $pyScript, $TargetDir, $RunnerPath, $InstallSource, $PluginName))
@@ -502,6 +523,28 @@ try {
     & $Python.Exe @pyArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Python syntax check failed for $StagedRunner"
+    }
+
+    $StagedMcpConfig = Join-Path $StagingDir "mcp_config.json"
+    if (Test-Path -LiteralPath $StagedMcpConfig) {
+        $patchMcpScript = @'
+import json, pathlib, sys
+cfg_path = pathlib.Path(sys.argv[1])
+py_exe = sys.argv[2]
+prefix = json.loads(sys.argv[3])
+data = json.loads(cfg_path.read_text(encoding="utf-8"))
+srv = data.get("mcpServers", {}).get("delegate_dashboard")
+if isinstance(srv, dict):
+    srv["command"] = py_exe
+    srv["args"] = prefix + [a for a in srv.get("args", []) if a not in prefix]
+    cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+'@
+        $prefixJson = ConvertTo-Json -Compress @($Python.Prefix)
+        $patchArgs = @($Python.Prefix + @("-c", $patchMcpScript, $StagedMcpConfig, $Python.Exe, $prefixJson))
+        & $Python.Exe @patchArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to configure Windows Python command in $StagedMcpConfig"
+        }
     }
 
     if (Test-Path -LiteralPath $TargetDir) {

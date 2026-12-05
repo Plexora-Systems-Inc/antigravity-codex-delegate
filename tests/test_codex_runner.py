@@ -1,4 +1,5 @@
 """Runner tests with fake Codex processes and disposable Git checkouts."""
+from __future__ import annotations
 
 import contextlib
 import io
@@ -10,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import Any
 import unittest
 from unittest.mock import patch
 
@@ -21,7 +23,7 @@ import codex_runner as runner
 
 
 class RunnerTestCase(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
@@ -37,19 +39,19 @@ class RunnerTestCase(unittest.TestCase):
         home.start()
         self.addCleanup(home.stop)
 
-    def invoke(self, *args):
+    def invoke(self, *args: Any) -> tuple[int, str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 code = runner.main(list(map(str, args)))
             except SystemExit as error:
-                code = error.code
+                code = int(error.code) if error.code is not None else 0
         return code, stdout.getvalue(), stderr.getvalue()
 
-    def sidecar(self, suffix):
+    def sidecar(self, suffix: str) -> Path:
         return self.out.with_name(self.out.name + suffix)
 
-    def config(self, content):
+    def config(self, content: str) -> Path:
         config = self.home / ".codex" / "config.toml"
         config.parent.mkdir(exist_ok=True)
         config.write_text(content, encoding="utf-8")
@@ -57,7 +59,7 @@ class RunnerTestCase(unittest.TestCase):
 
 
 class CommandTests(RunnerTestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         subprocess_patch = patch.object(
             runner.subprocess, "run", side_effect=self.fake_subprocess
@@ -77,7 +79,7 @@ class CommandTests(RunnerTestCase):
         self.valid_refs = {"HEAD", "main^{commit}"}
         self.on_launch = None
 
-    def fake_subprocess(self, argv, **kwargs):
+    def fake_subprocess(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if argv[0] == "git" and argv[1] == "-C":
             sub = tuple(argv[3:])
             if sub == ("rev-parse", "--is-inside-work-tree"):
@@ -111,13 +113,13 @@ class CommandTests(RunnerTestCase):
             outfile.write_text(self.result_text, encoding="utf-8")
         return subprocess.CompletedProcess(argv, 0)
 
-    def run_mode(self, mode, *args):
+    def run_mode(self, mode: str, *args: Any) -> tuple[int, str, str]:
         return self.invoke(mode, "--workspace", self.workspace, "--out", self.out, *args)
 
-    def overrides(self, argv):
+    def overrides(self, argv: list[str]) -> list[str]:
         return [argv[index + 1] for index, value in enumerate(argv) if value == "-c"]
 
-    def test_execute_argv_artifacts_and_default_isolation(self):
+    def test_execute_argv_artifacts_and_default_isolation(self) -> None:
         config = self.config(
             'model = "selected"\nservice_tier = "fast"\n'
             'model_reasoning_effort = "xhigh"\napproval_policy = "never"\n'
@@ -166,7 +168,7 @@ class CommandTests(RunnerTestCase):
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(config.read_bytes(), original)
 
-    def test_explicit_config_and_no_isolate_effort(self):
+    def test_explicit_config_and_no_isolate_effort(self) -> None:
         self.config(
             'model = "user-model"\nservice_tier = "fast"\nmodel_reasoning_effort = "xhigh"\n'
             '[features]\nrespect_system_proxy = true\n'
@@ -197,7 +199,7 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(argv[argv.index("-m") + 1], "explicit")
         self.assertIn('service_tier=' + json.dumps('value "with" quotes'), self.overrides(argv))
 
-    def test_preset_override_precedence_and_subagent_flags(self):
+    def test_preset_override_precedence_and_subagent_flags(self) -> None:
         self.config('model = "cfg-model"\nmodel_reasoning_effort = "xhigh"\n')
         code, stdout, _ = self.run_mode("execute", "--prompt", "task", "--preset", "fast", "--json-result")
         self.assertEqual(code, 0)
@@ -234,7 +236,7 @@ class CommandTests(RunnerTestCase):
         self.run_mode("fork", "--prompt", "branch", "--session", "sid-1")
         self.assertIn("features.multi_agent=false", self.overrides(self.commands[-1][0]))
 
-    def test_review_adversarial_structured_and_scope_validation(self):
+    def test_review_adversarial_structured_and_scope_validation(self) -> None:
         schema = self.root / "review.json"
         schema.write_text(json.dumps({
             "type": "object",
@@ -289,7 +291,7 @@ class CommandTests(RunnerTestCase):
         self.git_repo = False
         self.assertEqual(self.run_mode("review", "--uncommitted")[0], 2)
 
-    def test_structured_validation_fails_on_bad_or_missing_output(self):
+    def test_structured_validation_fails_on_bad_or_missing_output(self) -> None:
         schema = self.root / "review.json"
         schema.write_text(json.dumps({
             "type": "object",
@@ -318,12 +320,12 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(code, 3)
         self.assertIn("empty or missing", json.loads(stdout)["schema_error"])
 
-    def test_review_requires_scope_and_schema_path(self):
+    def test_review_requires_scope_and_schema_path(self) -> None:
         self.assertEqual(self.run_mode("review")[0], 2)
         self.assertEqual(self.run_mode("review", "--adversarial", "--schema", self.root / "missing")[0], 2)
         self.assertFalse(self.commands)
 
-    def test_default_structured_schema_resolution(self):
+    def test_default_structured_schema_resolution(self) -> None:
         fake_module = self.root / "bin" / "codex_runner.py"
         resources = self.root / "resources"
         resources.mkdir()
@@ -335,7 +337,7 @@ class CommandTests(RunnerTestCase):
             self.assertEqual(argv[argv.index("--output-schema") + 1], str(resources / "report.schema.json"))
             self.assertEqual(self.run_mode("review", "--adversarial", "--overwrite", "--structured")[0], 2)
 
-    def test_resume_flag_order_and_workspace_binding(self):
+    def test_resume_flag_order_and_workspace_binding(self) -> None:
         schema = self.root / "report.json"
         schema.write_text("{}")
         self.result_text = "{}"
@@ -377,7 +379,7 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(code, 2)
         self.assertIn("corrupt session metadata", stderr)
 
-    def test_resume_missing_and_conflicting_target_preserve_artifacts(self):
+    def test_resume_missing_and_conflicting_target_preserve_artifacts(self) -> None:
         self.out.write_text("prior result")
         self.sidecar(".events.jsonl").write_text("prior events")
         for flags in ([], ["--session", "present", "--allow-last"], ["--session", "--", "--allow-last"]):
@@ -387,18 +389,18 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(self.sidecar(".events.jsonl").read_text(), "prior events")
         self.assertFalse(self.commands)
 
-    def test_resume_last_and_read_only(self):
+    def test_resume_last_and_read_only(self) -> None:
         self.assertEqual(self.run_mode("resume", "--prompt", "continue", "--allow-last", "--read-only")[0], 0)
         argv, _ = self.commands[-1]
         self.assertEqual(argv[2:9], ["-s", "read-only", "--color", "never", "-C", str(self.workspace.resolve()), "resume"])
         self.assertEqual(argv[-2:], ["--last", "-"])
         self.assertNotIn("--approve-for-me", argv)
 
-    def test_fork_preserves_prior_out_on_launch_and_updates_session(self):
+    def test_fork_preserves_prior_out_on_launch_and_updates_session(self) -> None:
         for file in (self.out, self.sidecar(".events.jsonl"), self.sidecar(".session_id")):
             file.write_text("source-session\n")
 
-        def on_launch():
+        def on_launch() -> None:
             # Staged execution must NOT wipe prior destination before Codex returns
             self.assertEqual(self.out.read_text(), "source-session\n")
             self.assertEqual(self.sidecar(".session_id").read_text(), "source-session\n")
@@ -414,13 +416,13 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(kwargs["input"], b"fork it")
         self.assertEqual(self.sidecar(".session_id").read_text().strip(), "new-session")
 
-    def test_explicit_missing_session_file_does_not_use_previous_output(self):
+    def test_explicit_missing_session_file_does_not_use_previous_output(self) -> None:
         self.sidecar(".session_id").write_text("unintended-session")
         for mode in ("resume", "fork"):
             self.assertEqual(self.run_mode(mode, "--prompt", "task", "--session-file", self.root / "missing")[0], 2)
         self.assertFalse(self.commands)
 
-    def test_fork_can_select_an_explicit_session_file_in_read_only_mode(self):
+    def test_fork_can_select_an_explicit_session_file_in_read_only_mode(self) -> None:
         source = self.root / "source.session"
         source.write_text("explicit-source\n")
         self.sidecar(".session_id").write_text("previous-fork")
@@ -433,14 +435,14 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(argv[-2:], ["explicit-source", "-"])
         self.assertEqual(source.read_text(), "explicit-source\n")
 
-    def test_execute_and_review_refuse_overwrite_without_flag(self):
+    def test_execute_and_review_refuse_overwrite_without_flag(self) -> None:
         self.out.write_text("do not lose me")
         self.assertEqual(self.run_mode("execute", "--prompt", "task")[0], 2)
         self.assertEqual(self.run_mode("review", "--adversarial")[0], 2)
         self.assertEqual(self.out.read_text(), "do not lose me")
         self.assertFalse(self.commands)
 
-    def test_output_does_not_overwrite_schema_config_or_stale_artifacts_on_validation_failure(self):
+    def test_output_does_not_overwrite_schema_config_or_stale_artifacts_on_validation_failure(self) -> None:
         self.out.write_text("prior result")
         config = self.config('model = "kept"')
         for args in (("--out", self.out, "--schema", self.out, "--overwrite"), ("--out", config, "--overwrite")):
@@ -452,8 +454,8 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(config.read_text(), 'model = "kept"')
         self.assertFalse(self.commands)
 
-    def test_attempt_to_reuse_active_output_is_rejected(self):
-        def overlapping_run():
+    def test_attempt_to_reuse_active_output_is_rejected(self) -> None:
+        def overlapping_run() -> None:
             code, _, stderr = self.run_mode("execute", "--prompt", "overlapping", "--overwrite")
             self.assertEqual(code, 2)
             self.assertIn("output is locked", stderr)
@@ -464,7 +466,7 @@ class CommandTests(RunnerTestCase):
         self.assertFalse(self.sidecar(".lock").exists())
         self.assertEqual(self.out.read_text(), "Finished task")
 
-    def test_default_output_is_unique_and_has_expected_location(self):
+    def test_default_output_is_unique_and_has_expected_location(self) -> None:
         with patch.object(runner.tempfile, "gettempdir", return_value=str(self.root)), \
              patch.object(runner.time, "time", return_value=1200):
             results = [self.invoke("execute", "--prompt", "task", "--json-result") for _ in range(2)]
@@ -476,7 +478,7 @@ class CommandTests(RunnerTestCase):
         self.assertNotEqual(paths[0], paths[1])
         self.assertEqual(paths[0].parent, paths[1].parent)
 
-    def test_execute_git_diff_preview_is_truncated(self):
+    def test_execute_git_diff_preview_is_truncated(self) -> None:
         self.git_repo = True
         self.diff = "".join(f"line {index}\n" for index in range(1, 126))
         code, stdout, _ = self.run_mode("execute", "--prompt", "task", "--json-result")
@@ -489,8 +491,8 @@ class CommandTests(RunnerTestCase):
         self.assertEqual(len(preview), 121)
         self.assertIn("truncated", preview[-1].lower())
 
-    def test_timeout_preserves_partial_events_and_hides_log(self):
-        def timeout():
+    def test_timeout_preserves_partial_events_and_hides_log(self) -> None:
+        def timeout() -> None:
             argv, kwargs = self.commands[-1]
             kwargs["stdout"].write(b'{"session_id":"partial"}\n')
             kwargs["stderr"].write(b"private diagnostic\n")
@@ -503,7 +505,7 @@ class CommandTests(RunnerTestCase):
         self.assertNotIn("private diagnostic", stdout + stderr)
         self.assertIn("private diagnostic", self.sidecar(".log").read_text())
 
-    def test_doctor_reports_tools_flags_and_login_exit(self):
+    def test_doctor_reports_tools_flags_and_login_exit(self) -> None:
         self.config('model = "doctor-model"\nprivate = "do not expose"\n')
         code, stdout, _ = self.invoke("doctor", "--json")
         self.assertEqual(code, 0)
@@ -516,7 +518,7 @@ class CommandTests(RunnerTestCase):
         with patch.object(runner, "resolve_codex_bin", return_value=None):
             self.assertEqual(self.invoke("doctor", "--json")[0], 1)
 
-    def test_doctor_uses_running_python_executable(self):
+    def test_doctor_uses_running_python_executable(self) -> None:
         executable = str(self.root / "Python Runtime" / "python.exe")
         with patch.object(runner.sys, "executable", executable), \
              patch.object(runner, "probe", wraps=runner.probe) as probe:
@@ -525,13 +527,13 @@ class CommandTests(RunnerTestCase):
         probe.assert_any_call([executable, "--version"], runner.build_subprocess_env())
         self.assertEqual(json.loads(stdout)["python_version"], "python.exe 1.0")
 
-    def test_verbose_writes_diagnostics_to_stderr_with_valid_json_stdout(self):
+    def test_verbose_writes_diagnostics_to_stderr_with_valid_json_stdout(self) -> None:
         code, stdout, stderr = self.run_mode("execute", "--prompt", "task", "--json-result", "--verbose")
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(stdout)["ok"])
         self.assertEqual(stderr, "private diagnostic\n")
 
-    def test_protected_state_path_cannot_be_passed_as_artifact(self):
+    def test_protected_state_path_cannot_be_passed_as_artifact(self) -> None:
         self.config("")
         state = self.home / ".codex" / "state_5.sqlite"
         self.assertEqual(self.invoke("execute", "--out", state, "--prompt", "task")[0], 2)
@@ -549,7 +551,7 @@ class CommandTests(RunnerTestCase):
 
 
 class LocalDataTests(RunnerTestCase):
-    def test_codex_discovery_and_fallback_path(self):
+    def test_codex_discovery_and_fallback_path(self) -> None:
         local_bin = self.home / ".local" / "bin"
         custom = str(self.root / "custom")
         env = {"PATH": ""}
@@ -572,7 +574,7 @@ class LocalDataTests(RunnerTestCase):
             path = runner.build_subprocess_env()["PATH"].split(os.pathsep)
         self.assertEqual(path, [custom, *fallback])
 
-    def test_windows_fallback_path_defaults_to_home(self):
+    def test_windows_fallback_path_defaults_to_home(self) -> None:
         with patch.dict(os.environ, {"PATH": ""}), \
              patch.object(runner, "Path", type(self.home)), \
              patch.object(runner.os, "name", "nt"):
@@ -585,13 +587,13 @@ class LocalDataTests(RunnerTestCase):
             str(self.home / ".local/bin"),
         ])
 
-    def test_chmod_private_is_no_op_on_windows(self):
+    def test_chmod_private_is_no_op_on_windows(self) -> None:
         with patch.object(runner.os, "name", "nt"), patch.object(runner.os, "chmod") as chmod:
             runner.chmod_private(3)
             runner.chmod_private(self.home, 0o700)
         chmod.assert_not_called()
 
-    def test_create_managed_worktree_uses_platform_null_device_for_hooks(self):
+    def test_create_managed_worktree_uses_platform_null_device_for_hooks(self) -> None:
         env = {}
         git_results = [
             subprocess.CompletedProcess([], 0, "deadbeef\n", ""),
@@ -607,7 +609,7 @@ class LocalDataTests(RunnerTestCase):
             self.assertIn("filter.custom.smudge=", git.call_args.args)
             self.assertIn("filter.custom.required=false", git.call_args.args)
 
-    def test_jsonl_parser_uses_completed_turn_totals(self):
+    def test_jsonl_parser_uses_completed_turn_totals(self) -> None:
         events = self.sidecar(".events.jsonl")
         events.write_text(
             'noise\nnull\n{"type":"thread.started","thread_id":"found"}\n'
@@ -621,7 +623,7 @@ class LocalDataTests(RunnerTestCase):
             "reasoning_output_tokens": 3, "total_tokens": 26,
         }))
 
-    def test_legacy_python_reads_whitelisted_toml_settings(self):
+    def test_legacy_python_reads_whitelisted_toml_settings(self) -> None:
         self.config(
             'model = "with \\"quotes\\"" # comment\nservice_tier = \'fast # tier\'\n'
             'model_reasoning_effort = "high"\n[features]\nrespect_system_proxy = true\n'
@@ -633,7 +635,7 @@ class LocalDataTests(RunnerTestCase):
                 "model_reasoning_effort": "high", "features": {"respect_system_proxy": True},
             })
 
-    def test_legacy_python_keeps_whitelist_with_unrelated_containers(self):
+    def test_legacy_python_keeps_whitelist_with_unrelated_containers(self) -> None:
         self.config(
             '"model" = "kept"\nfeatures = { other = [1, 2], respect_system_proxy = true }\n'
             '[mcp_servers.example]\nargs = [\n  "one", # comment\n  "two",\n]\n'
@@ -644,13 +646,13 @@ class LocalDataTests(RunnerTestCase):
                 "model": "kept", "features": {"respect_system_proxy": True},
             })
 
-    def test_malformed_config_does_not_supply_whitelist_settings(self):
+    def test_malformed_config_does_not_supply_whitelist_settings(self) -> None:
         self.config('model = "first"\nmodel = "duplicate"\n')
         self.assertEqual(runner.read_config(), {})
         with patch.object(runner, "tomllib", None):
             self.assertEqual(runner.read_config(), {})
 
-    def test_model_cache_and_missing_cache(self):
+    def test_model_cache_and_missing_cache(self) -> None:
         code, output, _ = self.invoke("list-models", "--json")
         payload = json.loads(output)
         self.assertEqual(code, 0)
@@ -671,7 +673,7 @@ class LocalDataTests(RunnerTestCase):
             "supported_reasoning_levels": [{"effort": "medium"}], "description": "A description.",
         }])
 
-    def test_dynamic_preset_resolution_adapts_to_new_models(self):
+    def test_dynamic_preset_resolution_adapts_to_new_models(self) -> None:
         cache = self.home / ".codex" / "models_cache.json"
         cache.parent.mkdir()
         cache.write_text(json.dumps({"models": [
@@ -688,7 +690,7 @@ class LocalDataTests(RunnerTestCase):
         self.assertEqual(presets["standard"], {"preset": "standard", "model": "gpt-7.0-nova", "default_effort": "high"})
         self.assertEqual(presets["deep"], {"preset": "deep", "model": "gpt-7.0-apex", "default_effort": "high"})
 
-    def test_all_help_paths(self):
+    def test_all_help_paths(self) -> None:
         for mode in (None, "doctor", "list-models", "execute", "review", "resume", "fork", "cleanup-worktree"):
             with self.subTest(mode=mode):
                 code, stdout, stderr = self.invoke(*([mode] if mode else []), "--help")
@@ -698,7 +700,7 @@ class LocalDataTests(RunnerTestCase):
 
 @unittest.skipUnless(shutil.which("git"), "Git is required for worktree tests")
 class WorktreeTests(RunnerTestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self.linked = self.root / "linked checkout"
         self.git("init", "-b", "main")
@@ -708,13 +710,13 @@ class WorktreeTests(RunnerTestCase):
                  "-c", "commit.gpgsign=false", "commit", "-m", "Initial")
         self.git("worktree", "add", "-b", "linked", str(self.linked))
 
-    def git(self, *args, check=True):
+    def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["git", "-C", str(self.workspace), *args],
             capture_output=True, text=True, check=check,
         )
 
-    def test_refuses_main_and_unregistered_without_force(self):
+    def test_refuses_main_and_unregistered_without_force(self) -> None:
         code, stdout, _ = self.invoke("cleanup-worktree", self.workspace, "--force", "--json")
         self.assertEqual(code, 2)
         self.assertFalse(json.loads(stdout)["ok"])
@@ -725,7 +727,7 @@ class WorktreeTests(RunnerTestCase):
         self.assertIn("not created by codex_runner", json.loads(stdout)["error"])
         self.assertTrue(self.linked.is_dir())
 
-    def test_dirty_or_ignored_requires_force_and_force_can_delete_branch(self):
+    def test_dirty_or_ignored_requires_force_and_force_can_delete_branch(self) -> None:
         (self.linked / "secret.ignored").write_text("keep ignored")
         # Register worktree as runner-managed
         common_dir = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
@@ -741,11 +743,11 @@ class WorktreeTests(RunnerTestCase):
         self.assertFalse(self.linked.exists())
         self.assertNotEqual(self.git("show-ref", "--verify", "refs/heads/linked", check=False).returncode, 0)
 
-    def test_managed_execute_worktree_isolates_and_cleans_up(self):
+    def test_managed_execute_worktree_isolates_and_cleans_up(self) -> None:
         seen = {}
         real_run = subprocess.run
 
-        def fake_codex_in_worktree(argv, **kwargs):
+        def fake_codex_in_worktree(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             if argv[0] == "git":
                 return real_run(argv, **kwargs)
             seen["argv"] = argv

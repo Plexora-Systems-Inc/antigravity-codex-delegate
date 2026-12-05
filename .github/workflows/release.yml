@@ -56,6 +56,9 @@ jobs:
 
           chmod +x "$STAGE_DIR/skills/antigravity-codex-delegate/scripts/codex_runner.py"
           chmod +x "$STAGE_DIR/skills/antigravity-codex-delegate/scripts/visual_demo.py"
+          chmod +x "$STAGE_DIR/skills/antigravity-codex-delegate/scripts/quota_router.py"
+          chmod +x "$STAGE_DIR/skills/antigravity-codex-delegate/scripts/telemetry.py"
+          chmod +x "$STAGE_DIR/mcp/dashboard_server.py"
 
           ZIP_NAME="antigravity-codex-delegate-${TAG_NAME}.zip"
           (cd "$STAGE_PARENT" && zip -r -y "$GITHUB_WORKSPACE/dist/$ZIP_NAME" antigravity-codex-delegate)
