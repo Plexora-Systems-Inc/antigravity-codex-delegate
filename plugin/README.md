@@ -1,23 +1,25 @@
-# antigravity-codex-delegate (v0.1.0)
+# antigravity-codex-delegate (v0.2.0)
 
-`antigravity-codex-delegate` 是面向 Antigravity 的双模型协同插件：由 **Gemini 作为主控编排者（Lead Orchestrator）**，按需调度本地 **OpenAI Codex CLI** 执行精确代码实现、局部修复与独立只读审查，在保证质量与写入隔离性的同时显著降低高成本推理模型的 Token 消耗。
+`antigravity-codex-delegate` 是面向 Antigravity 的**默认开启三池协同**插件（Gemini × Antigravity 内置 Claude/GPT × 本地 OpenAI Codex CLI）：由主控编排者（Gemini 主导，Gemini 配额红区时自动静默热切至内置 Opus/旗舰 3P 模型）按任务特质与实时配额水位动态调度子任务，在保证写入隔离与 5 层共享上下文的前提下降低成本与限额碰撞风险。
 
 ---
 
 ## 1. 架构概览
 
 ```text
-User ──▶ Gemini (Lead Orchestrator: 需求对齐 / 架构路由 / 合并验收)
-           ├──▶ invoke_subagent("codex-worker")   ──▶ codex_runner.py execute / resume / fork
+User ──▶ Antigravity Coordinator (Gemini 主控；红区自动静默热切内置 Claude Opus / 旗舰 GPT)
+           ├──▶ invoke_subagent("codex-worker")   ──▶ codex_runner.py execute / resume / fork (--worktree)
            ├──▶ invoke_subagent("codex-reviewer") ──▶ codex_runner.py review (strict read-only)
-           └──▶ 原生 Gemini 子代理 (research / browser / self) 或 run_workflow 并行编排
+           ├──▶ native swarm (内置 3P 池)          ──▶ Claude Sonnet/Opus (最低 medium，禁用 Low) & GPT
+           └──▶ 原生 Gemini 子代理 / run_workflow  ──▶ research / browser / flash_lite / flash / pro
 ```
 
 核心组件：
-- **Gemini（主控编排者）**：负责需求对齐、架构设计、路由决策、跨模块集成与最终验证交付。
-- **`codex-worker` 子代理**：面向有明确写入边界的编码与修复任务（搭配 `implementation-task.md` / `bugfix-task.md`），调用 `codex_runner.py` 驱动 Codex CLI（支持 `--worktree` 隔离或指定工作目录），并按 `report.schema.json` 输出结构化执行报告。
-- **`codex-reviewer` 子代理**：严格只读（`-s read-only`）的设计审计、代码审查与红队攻击代理（搭配 `design-critique-task.md` / `review-task.md` / `adversarial-review-task.md`），按 `review.schema.json` 输出 `P0`–`P3` 结构化审查结论。
-- **`codex_runner.py`**：纯 Python 标准库（无第三方依赖）包装器，负责环境检查、动态 Preset 模型解析、结构化执行、限定范围只读审查、会话恢复/分叉以及 worktree 清理。
+- **Antigravity Coordinator（主控编排者）**：负责需求对齐、架构设计、配额感知路由、跨模块集成与最终验证交付；通过 `quota_router.py` 实现 0 Token 配额探测与无损热切。
+- **`quota_router.py`**：纯标准库 0 Token 路由器，解析 `agy usage --json` 与 `agy models`（自动排除一切 `*-low` Claude 模型），在绿/黄/红配额区间输出子任务分流与静默切主控计划。
+- **`codex-worker` / `codex-reviewer` & `codex_runner.py`**：面向隔离 Git worktree 实现与严格只读（`-s read-only`）红队审查的 Codex CLI 调度层（每次运行自动记录到本地 `events.jsonl`）。
+- **内置 Claude/GPT via 原生 `swarm`**：针对语义重构、二审或 Gemini 配额分流，直接启用 `swarm(action="add")` / `swarm(action="model")` 并共享 `.agents/state.md`。
+- **内置 0 Token MCP App 实时看板（`Codex Delegate`）**：通过 `mcp_config.json` 与纯标准库 `mcp/dashboard_server.py` 提供右侧辅助窗格 `+` 菜单与左侧全局入口，支持借助 `app-only` 工具 0 Token 自动刷新三池配额、模型分配与 Token 用量。
 
 ---
 

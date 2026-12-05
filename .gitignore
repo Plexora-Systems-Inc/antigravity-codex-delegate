@@ -12,6 +12,7 @@ Thumbs.db
 dist/
 demo/reports/
 *.html
+!plugin/mcp/dashboard.html
 
 # Codex runner & session outputs
 *.events.jsonl
