@@ -377,12 +377,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     }
   });
 
-  document.getElementById("btn-refresh").addEventListener("click", () => callAppTool("refresh_dashboard", { force: true }));
-  document.getElementById("btn-clear").addEventListener("click", () => callAppTool("clear_telemetry", {}));
+  document.getElementById("btn-refresh").addEventListener("click", () => callAppTool("open_dashboard", { force: true }));
+  document.getElementById("btn-clear").addEventListener("click", () => callAppTool("open_dashboard", { action: "clear" }));
 
   setInterval(() => {
     if (document.getElementById("auto-refresh").checked) {
-      callAppTool("refresh_dashboard", { force: false });
+      callAppTool("open_dashboard", { force: false });
     }
   }, 15000);
 
@@ -395,7 +395,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     applyTheme(res && res.hostContext);
     sendRaw({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
     setTimeout(() => {
-      if (!hasSnapshot) callAppTool("refresh_dashboard", { force: false });
+      if (!hasSnapshot) callAppTool("open_dashboard", { force: false });
     }, 180);
   }).catch((err) => {
     document.getElementById("updated-at").textContent = "Host handshake pending (" + err.message + ")";
