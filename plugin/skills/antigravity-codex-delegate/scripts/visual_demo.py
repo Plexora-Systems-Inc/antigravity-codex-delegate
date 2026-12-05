@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the disposable Codex demo and render its telemetry with the standard library."""
+from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 RUNNER = Path("plugin/skills/antigravity-codex-delegate/scripts/codex_runner.py")
 PRESETS = {
@@ -34,16 +36,18 @@ REVIEW_PROMPT = (
 )
 
 
-def scratch_env(root):
+def scratch_env(root: Path) -> dict[str, str]:
     # Ignore Git variables that could redirect writes to a caller's repository.
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update(TMPDIR=str(root), TMP=str(root), TEMP=str(root),
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-               PYTHONIOENCODING="utf-8")
+               PYTHONIOENCODING="utf-8", ACD_TELEMETRY_DISABLED="1")
     return env
 
 
-def run_json(runner, args, cwd, env, timeout):
+def run_json(
+    runner: Path, args: Sequence[str], cwd: Path, env: Mapping[str, str], timeout: float
+) -> tuple[dict[str, Any], dict[str, Any]]:
     started = time.monotonic()
     payload = {}
     exit_code = None
@@ -74,7 +78,7 @@ def run_json(runner, args, cwd, env, timeout):
     return step, payload
 
 
-def git(repo, env, *args):
+def git(repo: Path, env: Mapping[str, str], *args: str) -> str:
     proc = subprocess.run(
         ["git", "-c", f"core.hooksPath={os.devnull}", *args], cwd=repo, env=env,
         stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
@@ -85,23 +89,60 @@ def git(repo, env, *args):
     return proc.stdout.rstrip("\r\n")
 
 
-def init_repo(repo, env):
+def init_repo(repo: Path, env: Mapping[str, str]) -> None:
     git(repo, env, "init", "-q")
     git(repo, env, "add", ".")
     git(repo, env, "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid",
         "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")
 
 
-def add_phase(data, name, status, detail="", **fields):
+def add_phase(data: dict[str, Any], name: str, status: str, detail: str = "", **fields: Any) -> None:
     data["phases"].append({"name": name, "status": status, "detail": detail, **fields})
 
 
-def probe_environment(data, runner, root, env, mock):
+def probe_quota_router(
+    data: dict[str, Any], runner: Path, root: Path, env: Mapping[str, str], mock: bool
+) -> None:
+    quota_router = runner.parent / "quota_router.py"
+    if not quota_router.is_file():
+        add_phase(data, "quota-router", "mocked" if mock else "skipped", "quota_router.py unavailable")
+        return
+    if mock:
+        cmd = [
+            "simulate", "--gemini-5h", "0.08", "--gemini-weekly", "0.65",
+            "--third-party-5h", "0.95", "--third-party-weekly", "1.0",
+            "--use-live-models", "--json",
+        ]
+        step, payload = run_json(quota_router, cmd, root, env, 15)
+        if step["status"] == "ok":
+            tp = payload.get("pools", {}).get("third_party", {}).get("resolved", {})
+            step["detail"] = (
+                f'0 tokens | Gemini red (8%) -> {payload.get("coordinator_action")} '
+                f'({payload.get("recommended_coordinator_model")}) | 3P std={tp.get("claude_standard")}'
+            )
+    else:
+        step, payload = run_json(quota_router, ["status", "--json"], root, env, 20)
+        if step["status"] == "ok":
+            gem = payload.get("pools", {}).get("gemini", {})
+            tp = payload.get("pools", {}).get("third_party", {})
+            g5 = "n/a" if gem.get("five_hour") is None else f'{gem["five_hour"]:.0%}'
+            t5 = "n/a" if tp.get("five_hour") is None else f'{tp["five_hour"]:.0%}'
+            agy_tag = f'agy {payload.get("gemini_zone", "unknown")}' if payload.get("agy_available") else "agy unavailable"
+            step["detail"] = f'0 tokens | {agy_tag} (Gemini 5h={g5}, 3P 5h={t5}) | Claude min=medium'
+    step["name"] = "quota-router"
+    data["quota_plan"] = payload if isinstance(payload, dict) else {}
+    data["phases"].append(step)
+
+
+def probe_environment(
+    data: dict[str, Any], runner: Path, root: Path, env: Mapping[str, str], mock: bool
+) -> None:
     if not runner.is_file():
         for name in ("doctor", "list-models"):
             add_phase(data, name, "mocked" if mock else "failed", "Runner script unavailable")
         data["presets"] = PRESETS if mock else {}
         data["preset_source"] = "Simulated defaults" if mock else "Unavailable"
+        probe_quota_router(data, runner, root, env, mock=mock)
         return
     if mock:
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -126,9 +167,10 @@ def probe_environment(data, runner, root, env, mock):
         doctor_step["detail"] = doctor.get("codex_version") or "Codex available"
     if models_step["status"] == "ok":
         models_step["detail"] = f'{len(data["models"])} cached models'
+    probe_quota_router(data, runner, root, env, mock=mock)
 
 
-def mock_worktrees(root, env):
+def mock_worktrees(root: Path, env: Mapping[str, str]) -> None:
     repo = root / "repo"
     repo.mkdir()
     (repo / "base.txt").write_text("shared baseline\n", encoding="utf-8")
@@ -145,7 +187,7 @@ def mock_worktrees(root, env):
         git(repo, env, "worktree", "remove", "--force", str(path))
 
 
-def run_mock(data, runner):
+def run_mock(data: dict[str, Any], runner: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="acd-mock-demo-") as directory:
         root = Path(directory).resolve()
         env = scratch_env(root)
@@ -160,6 +202,20 @@ def run_mock(data, runner):
             status = "mocked"
         data["isolation"] = {"status": status, "count": 2, "detail": detail}
         add_phase(data, "Parallel worktrees", status, detail, elapsed_sec=round(time.monotonic() - started, 3))
+    qplan = data.get("quota_plan", {})
+    tp_res = qplan.get("pools", {}).get("third_party", {}).get("resolved", {})
+    failover_model = qplan.get("recommended_coordinator_model") or "claude-opus-5-5-high"
+    claude_std = tp_res.get("claude_standard") or "claude-sonnet-5-5-high"
+    add_phase(
+        data, "Coordinator failover", "simulated",
+        f'Synced .agents/state.md and silently switched Coordinator via swarm(action="model") to {failover_model} (Claude min=medium)',
+        model=failover_model, effort="high",
+    )
+    add_phase(
+        data, "3P Claude worker", "simulated",
+        f"Swarm architecture review & semantic refactor via {claude_std} (Low effort excluded)",
+        model=claude_std, effort="high",
+    )
     for name, preset, detail in (
         ("Round 1 review", "fast", "request_changes (P1)"),
         ("Escalated resume", "deep", "Fixed the P1 finding in the existing session"),
@@ -185,7 +241,16 @@ def run_mock(data, runner):
     ]
 
 
-def run_live_agent(data, runner, root, env, command, workspace, options, prompt):
+def run_live_agent(
+    data: dict[str, Any],
+    runner: Path,
+    root: Path,
+    env: Mapping[str, str],
+    command: str,
+    workspace: Path,
+    options: Sequence[str],
+    prompt: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     step, payload = run_json(
         runner, [command, "--workspace", str(workspace), *options, "--preset", "fast",
                  "--structured", "--json-result", "--prompt", prompt,
@@ -198,7 +263,7 @@ def run_live_agent(data, runner, root, env, command, workspace, options, prompt)
     return step, result if isinstance(result, dict) else {}
 
 
-def copy_sample_allowlist(sample, dest):
+def copy_sample_allowlist(sample: Path, dest: Path) -> None:
     """Copy only expected regular sample files, rejecting symlinks and reparse points."""
     allowed = ("rate_limiter.py", "test_rate_limiter.py")
     if sample.is_symlink():
@@ -211,7 +276,7 @@ def copy_sample_allowlist(sample, dest):
         shutil.copyfile(src, dest / name)
 
 
-def run_live(data, runner, sample):
+def run_live(data: dict[str, Any], runner: Path, sample: Path) -> None:
     root = Path(tempfile.mkdtemp(prefix="acd-live-demo-")).resolve()
     env = scratch_env(root)
     app = root / "app"
@@ -290,16 +355,16 @@ def run_live(data, runner, sample):
                 add_phase(data, "Temp directory cleanup", "failed", str(error))
 
 
-def cache_rate(usage):
+def cache_rate(usage: Mapping[str, Any]) -> float | None:
     inputs = usage.get("input_tokens", 0)
     return usage.get("cached_input_tokens", 0) / inputs if inputs else None
 
 
-def percent(rate):
+def percent(rate: float | None) -> str:
     return "Unavailable" if rate is None else f"{rate:.1%}"
 
 
-def finish_telemetry(data):
+def finish_telemetry(data: dict[str, Any]) -> None:
     runs = [phase for phase in data["phases"] if "usage" in phase]
     selected = runs[-1] if runs else next(
         (phase for phase in reversed(data["phases"]) if "preset" in phase), {},
@@ -315,7 +380,7 @@ def finish_telemetry(data):
     data["findings"].sort(key=lambda finding: finding["severity"])
 
 
-def metric_rows(data):
+def metric_rows(data: Mapping[str, Any]) -> list[tuple[str, str]]:
     usage = data["usage"]
     return [
         ("Mode", data["mode"]),
@@ -334,20 +399,20 @@ def metric_rows(data):
     ]
 
 
-def preset_rows(data):
+def preset_rows(data: Mapping[str, Any]) -> Iterator[tuple[str, str, str]]:
     for name in PRESETS:
         preset = data["presets"].get(name, {})
         model = preset.get("model") or ("CLI default" if preset else "Unavailable")
         yield name, model, preset.get("default_effort") or "Unavailable"
 
 
-def phase_caption(phase):
+def phase_caption(phase: Mapping[str, Any]) -> str:
     routing = " / ".join(str(phase[key]) for key in ("preset", "model", "effort") if phase.get(key))
     elapsed = f'{phase["elapsed_sec"]:.3f}s' if "elapsed_sec" in phase else ""
     return " · ".join(filter(None, [routing, elapsed, phase["detail"]]))
 
 
-def render_cli(data, no_color):
+def render_cli(data: Mapping[str, Any], no_color: bool) -> None:
     encoding = getattr(sys.stdout, "encoding", "") or "ascii"
     rich = not no_color and sys.stdout.isatty() and encoding.lower().replace("-", "") == "utf8"
     edge, stroke, arrow, fill = ("┌", "─", "→", "█") if rich else ("+", "-", "->", "#")
@@ -355,31 +420,59 @@ def render_cli(data, no_color):
                 "simulated": "[SIM]"}
     lines = [f'Codex Delegate demo | {data["mode"]} | {"PASS" if data["ok"] else "FAIL"}']
 
-    def section(title):
+    def section(title: str) -> None:
         label = f"{edge}{stroke * 3} {title}"
         lines.append(f"\n\033[1;36m{label}\033[0m" if rich else f"\n{label}")
 
-    def phase_line(phase):
+    def phase_line(phase: Mapping[str, Any]) -> None:
         lines.append(f'  {statuses[phase["status"]]} {phase["name"]}  {phase_caption(phase)}'.rstrip())
 
-    section("1. Doctor & Dynamic Preset Resolution")
+    section("1. Doctor, Presets & 3-Pool Quota Sensing")
     for phase in data["phases"]:
-        if phase["name"] in {"doctor", "list-models"}:
+        if phase["name"] in {"doctor", "list-models", "quota-router"}:
             phase_line(phase)
     lines.append(f'  Preset source: {data["preset_source"]}')
     for name, model, effort in preset_rows(data):
         lines.append(f"  {name:<8} {arrow} {model} / {effort}")
 
-    section("2. Parallel Worktree Isolation")
+    qplan = data.get("quota_plan") or {}
+    if qplan:
+        section("2. Multi-Pool Quotas & Coordinator Failover")
+        pools = qplan.get("pools", {})
+        gem = pools.get("gemini", {})
+        tp = pools.get("third_party", {})
+        res = tp.get("resolved", {})
+        for label, frac in (
+            (f'Gemini 5h ({qplan.get("gemini_zone", "unknown")})', gem.get("five_hour")),
+            ("Gemini weekly", gem.get("weekly")),
+            ("Built-in 3P 5h", tp.get("five_hour")),
+            ("Built-in 3P weekly", tp.get("weekly")),
+        ):
+            pct_str = "Unavailable" if frac is None else f"{frac:.0%}"
+            bar_w = round(20 * (frac or 0))
+            lines.append(f'  {label:<24} {fill * bar_w:<20} {pct_str:>11}')
+        lines.append(
+            f'  Claude min effort: {qplan.get("claude_min_effort", "medium")} '
+            f'(excluded low: {", ".join(tp.get("excluded_claude_low") or []) or "none"})'
+        )
+        lines.append(
+            f'  3P routing: fast={res.get("claude_fast")} | std={res.get("claude_standard")} '
+            f'| deep={res.get("claude_deep")} | gpt={res.get("gpt_standard")}'
+        )
+        lines.append(
+            f'  Coordinator: {qplan.get("coordinator_action")} {arrow} {qplan.get("recommended_coordinator_model")}'
+        )
+
+    section("3. Parallel Worktree Isolation")
     isolation = data["isolation"]
     lines.append(f'  {statuses[isolation["status"]]} {isolation["detail"]}')
     for phase in data["phases"]:
         if phase["name"] in {"Disposable repo", "Live verification", "cleanup-worktree", "Temp directory cleanup"}:
             phase_line(phase)
 
-    section("3. Cross-Model Review Convergence & Findings")
+    section("4. 3-Pool Execution & Cross-Model Review")
     for phase in data["phases"]:
-        if phase["name"] in {"Round 1 review", "Escalated resume", "Round 2 review", "execute", "review"}:
+        if phase["name"] in {"Coordinator failover", "3P Claude worker", "Round 1 review", "Escalated resume", "Round 2 review", "execute", "review"}:
             phase_line(phase)
     lines.append(f'  Verdict: {data["verdict"] or "Unavailable"}')
     lines.append("  " + " | ".join(f'{level}: {sum(f["severity"] == level for f in data["findings"])}'
@@ -387,7 +480,7 @@ def render_cli(data, no_color):
     for finding in data["findings"]:
         lines.append(f'  {finding["severity"]} {finding["file"]}:{finding["line"]} {arrow} {finding["issue"]}')
 
-    section("4. Token & Cache-Hit Bar Comparison")
+    section("5. Token & Cache-Hit Bar Comparison")
     peak = max((row["total_tokens"] for row in data["comparison"]), default=1) or 1
     for row in data["comparison"]:
         total = row["total_tokens"]
@@ -444,11 +537,11 @@ td code { white-space: normal; }
 """
 
 
-def render_html(data):
-    def esc(value):
+def render_html(data: Mapping[str, Any]) -> str:
+    def esc(value: Any) -> str:
         return html.escape(str(value))
 
-    def table(headers, rows):
+    def table(headers: Sequence[str], rows: Iterable[Sequence[Any]]) -> str:
         head = "".join(f'<th scope="col">{esc(label)}</th>' for label in headers)
         body = "".join("<tr>" + "".join(f"<td>{esc(value)}</td>" for value in row) + "</tr>" for row in rows)
         return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
@@ -483,6 +576,35 @@ def render_html(data):
     findings_table = table(("Severity", "Category", "Location", "Issue", "Recommendation", "Status"), findings)
     isolation = data["isolation"]
     location = f'<p><code>{esc(data["worktree_path"])}</code></p>' if data["worktree_path"] else ""
+    qplan = data.get("quota_plan") or {}
+    q_pools = qplan.get("pools", {})
+    q_gem = q_pools.get("gemini", {})
+    q_tp = q_pools.get("third_party", {})
+    q_res = q_tp.get("resolved", {})
+    quota_bars = []
+    for label, frac, extra_cls in (
+        (f'Gemini 5h ({qplan.get("gemini_zone", "unknown")})', q_gem.get("five_hour"), ""),
+        ("Gemini weekly", q_gem.get("weekly"), ""),
+        ("Built-in 3P 5h", q_tp.get("five_hour"), " cache"),
+        ("Built-in 3P weekly", q_tp.get("weekly"), " cache"),
+    ):
+        pct = "Unavailable" if frac is None else f"{frac:.0%}"
+        quota_bars.append(
+            f'<div class="chart"><div><strong>{esc(label)}</strong> · {esc(pct)}</div>'
+            f'<div class="bar{extra_cls}" aria-hidden="true"><span style="width:{(frac or 0):.1%}"></span></div></div>'
+        )
+    quota_rows = [
+        ("Claude min effort floor", f'{qplan.get("claude_min_effort", "medium")} (excluded low: {", ".join(q_tp.get("excluded_claude_low") or []) or "none"})'),
+        ("Coordinator action", f'{qplan.get("coordinator_action", "keep_gemini")} -> {qplan.get("recommended_coordinator_model", "gemini")}'),
+        ("3P Claude (fast / std / deep)", f'{q_res.get("claude_fast")} / {q_res.get("claude_standard")} / {q_res.get("claude_deep")}'),
+        ("3P Built-in GPT (std / deep)", f'{q_res.get("gpt_standard")} / {q_res.get("gpt_deep")}'),
+        ("Codex CLI pool", "Available" if q_pools.get("codex", {}).get("available") else "Unavailable"),
+    ] if qplan else []
+    quota_section = (
+        f'<section><h2>Multi-Pool Quotas &amp; Coordinator Failover</h2>'
+        f'<p class="muted">{esc(qplan.get("reason", ""))}</p>'
+        f'{"".join(quota_bars)}{table(("Setting", "Resolved Value"), quota_rows)}</section>'
+    ) if qplan else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -494,6 +616,7 @@ def render_html(data):
 <body><main>
 <header><h1>Codex Delegate Demo</h1><ul class="badges">{badges}</ul></header>
 <section><h2>Phase Timeline</h2><ol class="timeline">{timeline}</ol></section>
+{quota_section}
 <div class="pair">
   <section><h2>Token &amp; Cache Efficiency</h2>{"".join(bars) or "<p>No usage reported.</p>"}
   {table(("Metric", "Value"), metrics[6:10])}</section>
@@ -508,8 +631,8 @@ def render_html(data):
 """
 
 
-def render_markdown(data):
-    def cell(value):
+def render_markdown(data: Mapping[str, Any]) -> str:
+    def cell(value: Any) -> str:
         text = " ".join(str(value).split())
         for char in ("\\", "|", "`", "*", "_", "[", "]", "~", "<", ">"):
             text = text.replace(char, "\\" + char)
@@ -518,12 +641,32 @@ def render_markdown(data):
     phases = data["phases"]
     lines = ["# Codex Delegate Demo", "", "```mermaid", "flowchart LR"]
     for index, phase in enumerate(phases):
-        label = phase["name"].replace("-", " ").title()
+        label = phase["name"].replace("-", " ").title().replace('"', "'")
         lines.append(f'    P{index}["{label} ({phase["status"]})"]')
         if index:
             lines.append(f"    P{index - 1} --> P{index}")
     lines.extend(["```", "", "## Metrics", "", "| Metric | Value |", "| --- | --- |"])
     lines.extend(f"| {cell(label)} | {cell(value)} |" for label, value in metric_rows(data))
+    qplan = data.get("quota_plan") or {}
+    if qplan:
+        pools = qplan.get("pools", {})
+        gem = pools.get("gemini", {})
+        tp = pools.get("third_party", {})
+        res = tp.get("resolved", {})
+        g5 = "Unavailable" if gem.get("five_hour") is None else f'{gem["five_hour"]:.0%}'
+        gw = "Unavailable" if gem.get("weekly") is None else f'{gem["weekly"]:.0%}'
+        t5 = "Unavailable" if tp.get("five_hour") is None else f'{tp["five_hour"]:.0%}'
+        tw = "Unavailable" if tp.get("weekly") is None else f'{tp["weekly"]:.0%}'
+        lines.extend([
+            "", "## Multi-Pool Quotas & 3P Routing", "",
+            cell(qplan.get("reason", "")), "",
+            "| Pool / Policy | Value |", "| --- | --- |",
+            f'| Gemini pool ({cell(qplan.get("gemini_zone", "unknown"))}) | 5h: {cell(g5)}, weekly: {cell(gw)} |',
+            f'| Built-in 3P pool (headroom={cell(tp.get("headroom"))}) | 5h: {cell(t5)}, weekly: {cell(tw)} |',
+            f'| Claude min effort floor | {cell(qplan.get("claude_min_effort", "medium"))} (excluded low: {cell(", ".join(tp.get("excluded_claude_low") or []) or "none")}) |',
+            f'| Resolved 3P models | fast={cell(res.get("claude_fast"))}, std={cell(res.get("claude_standard"))}, deep={cell(res.get("claude_deep"))}, gpt={cell(res.get("gpt_standard"))} |',
+            f'| Coordinator action | {cell(qplan.get("coordinator_action"))} -> {cell(qplan.get("recommended_coordinator_model"))} |',
+        ])
     if data["comparison"]:
         lines.extend(["", "| Scope | Tokens | Cache hit |", "| --- | ---: | ---: |"])
         for row in data["comparison"]:
@@ -546,7 +689,7 @@ def render_markdown(data):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mock", action="store_true", help="simulate Codex runs (default)")
