@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "delegate_dashboard": {
+      "command": "python3",
+      "args": [
+        "${PLUGIN_ROOT}/mcp/dashboard_server.py",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

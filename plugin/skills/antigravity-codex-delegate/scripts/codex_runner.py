@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run Codex with explicit sandbox flags, managed worktrees, and validated artifacts."""
+from __future__ import annotations
 
 import argparse
 import hashlib
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Any, Iterator, Mapping, Sequence
 
 try:
     import tomllib
@@ -43,7 +45,7 @@ USAGE_KEYS = (
 )
 
 
-def build_subprocess_env():
+def build_subprocess_env() -> dict[str, str]:
     """Extend PATH without changing the parent process environment."""
     env = os.environ.copy()
     home = Path.home()
@@ -62,7 +64,7 @@ def build_subprocess_env():
     return env
 
 
-def resolve_codex_bin(exclude_dirs=()):
+def resolve_codex_bin(exclude_dirs: Sequence[Path | str] = ()) -> str | None:
     """Resolve codex from explicit PATH/fallback directories without searching CWD."""
     excluded = {Path(d).resolve() for d in exclude_dirs if d}
     try:
@@ -89,7 +91,7 @@ def resolve_codex_bin(exclude_dirs=()):
     return None
 
 
-def same_path(first, second):
+def same_path(first: Path, second: Path) -> bool:
     if first.resolve() == second.resolve():
         return True
     try:
@@ -98,11 +100,11 @@ def same_path(first, second):
         return False
 
 
-def state_path():
+def state_path() -> Path:
     return Path.home() / ".codex" / "state_5.sqlite"
 
 
-def checked_path(path):
+def checked_path(path: Path | str) -> Path:
     """Protect the Codex state database from accidental use as a runner file."""
     path = Path(path).expanduser().absolute()
     if same_path(path, state_path()):
@@ -110,13 +112,13 @@ def checked_path(path):
     return path
 
 
-def chmod_private(target, mode=0o600):
+def chmod_private(target: int | Path | str, mode: int = 0o600) -> None:
     """Apply POSIX permission bits to a path or file descriptor on POSIX."""
     if os.name != "nt":
         os.chmod(target, mode)
 
 
-def write_private_bytes(path, data):
+def write_private_bytes(path: Path | str, data: bytes) -> None:
     """Atomically write a file with 0600 permissions on POSIX."""
     path = checked_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,7 +134,7 @@ def write_private_bytes(path, data):
         raise
 
 
-def write_private_text(path, text):
+def write_private_text(path: Path | str, text: str) -> None:
     write_private_bytes(path, text.encode("utf-8"))
 
 
@@ -147,7 +149,7 @@ TOML_KEY = rf"(?:[A-Za-z0-9_-]+|{TOML_BASIC}|{TOML_LITERAL})"
 TOML_KEY_PATH = rf"{TOML_KEY}(?:[ \t]*\.[ \t]*{TOML_KEY})*"
 
 
-def toml_statements(text, separator="\n"):
+def toml_statements(text: str, separator: str = "\n") -> Iterator[str]:
     """Split assignments while keeping strings and value containers intact."""
     parts = []
     closing = []
@@ -172,7 +174,7 @@ def toml_statements(text, separator="\n"):
     yield "".join(parts).strip()
 
 
-def toml_scalar_string(token):
+def toml_scalar_string(token: str) -> str:
     if not token.startswith(("'", '"')):
         return token
     if token.startswith("'"):
@@ -183,7 +185,7 @@ def toml_scalar_string(token):
     return json.loads(token)
 
 
-def legacy_config(text):
+def legacy_config(text: str) -> dict[str, Any]:
     """Read the whitelisted TOML scalars on Python 3.10."""
     config = {}
     seen = set()
@@ -224,7 +226,7 @@ def legacy_config(text):
     return config
 
 
-def read_config():
+def read_config() -> dict[str, Any]:
     try:
         path = checked_path(Path.home() / ".codex" / "config.toml")
         if tomllib is None:
@@ -235,7 +237,7 @@ def read_config():
         return {}
 
 
-def load_cached_models():
+def load_cached_models() -> list[dict[str, Any]]:
     try:
         cache = checked_path(Path.home() / ".codex" / "models_cache.json")
         data = json.loads(cache.read_text(encoding="utf-8"))
@@ -266,12 +268,16 @@ def load_cached_models():
     return normalized
 
 
-def _is_legacy_model(model):
+def _is_legacy_model(model: Mapping[str, Any]) -> bool:
     desc = (model.get("description") or "").lower()
     return "legacy" in desc or "previous generation" in desc
 
 
-def resolve_preset(preset, config=None, models=None):
+def resolve_preset(
+    preset: str,
+    config: Mapping[str, Any] | None = None,
+    models: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     config = config if isinstance(config, dict) else {}
     models = load_cached_models() if models is None else models
     active = sorted(
@@ -281,7 +287,7 @@ def resolve_preset(preset, config=None, models=None):
     preferred = [m for m in active if not _is_legacy_model(m)] or active
     active_slugs = {m["slug"] for m in active}
 
-    def pick_standard():
+    def pick_standard() -> str | None:
         cfg_model = config.get("model")
         if isinstance(cfg_model, str) and cfg_model in active_slugs:
             return cfg_model
@@ -332,13 +338,16 @@ def resolve_preset(preset, config=None, models=None):
     }
 
 
-def resolve_all_presets(config=None, models=None):
+def resolve_all_presets(
+    config: Mapping[str, Any] | None = None,
+    models: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
     config = read_config() if config is None else config
     models = load_cached_models() if models is None else models
     return {name: resolve_preset(name, config, models) for name in PRESETS}
 
 
-def config_flags(args):
+def config_flags(args: argparse.Namespace) -> tuple[list[str], dict[str, Any]]:
     config = read_config()
     preset_name = getattr(args, "preset", None) or "standard"
     resolved = resolve_preset(preset_name, config, load_cached_models())
@@ -394,7 +403,7 @@ def config_flags(args):
     return flags, run_meta
 
 
-def probe(argv, env):
+def probe(argv: Sequence[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
@@ -404,21 +413,21 @@ def probe(argv, env):
         return subprocess.CompletedProcess(argv, 1, "", str(error))
 
 
-def git(workspace, env, *args):
+def git(workspace: Path | str, env: Mapping[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return probe(["git", "-C", str(workspace), *args], env)
 
 
-def supports_flag(help_result, flag):
+def supports_flag(help_result: subprocess.CompletedProcess[str], flag: str) -> bool:
     return help_result.returncode == 0 and bool(
         re.search(r"(?<![\w-])" + re.escape(flag) + r"(?![\w-])", help_result.stdout)
     )
 
 
-def print_json(data):
+def print_json(data: Any) -> None:
     print(json.dumps(data, separators=(",", ":")))
 
 
-def doctor(args):
+def doctor(args: argparse.Namespace) -> int:
     binary = resolve_codex_bin()
     env = build_subprocess_env()
     login = probe([binary, "login", "status"], env) if binary else None
@@ -426,7 +435,7 @@ def doctor(args):
     config = read_config()
     cached_models = load_cached_models()
 
-    def version(argv):
+    def version(argv: Sequence[str]) -> str | None:
         result = probe(argv, env)
         return (result.stdout or result.stderr).strip() if result.returncode == 0 else None
 
@@ -454,7 +463,7 @@ def doctor(args):
     return 0 if report["ok"] else 1
 
 
-def list_models(args):
+def list_models(args: argparse.Namespace) -> int:
     cached = load_cached_models()
     presets = resolve_all_presets(read_config(), cached)
     report = [
@@ -485,14 +494,14 @@ def list_models(args):
     return 0
 
 
-def valid_session_id(value):
+def valid_session_id(value: Any) -> bool:
     return (
         isinstance(value, str) and bool(value.strip()) and not value.strip().startswith("-")
         and not any(ord(char) < 32 or ord(char) == 127 for char in value)
     )
 
 
-def parse_events(path):
+def parse_events(path: Path | str) -> tuple[str | None, dict[str, int]]:
     session = None
     summed = dict.fromkeys(USAGE_KEYS, 0)
     last_usage = None
@@ -527,7 +536,7 @@ def parse_events(path):
     return session, summed if completed else (last_usage or summed)
 
 
-def validate_json_schema(instance, schema, path="root"):
+def validate_json_schema(instance: Any, schema: Any, path: str = "root") -> None:
     """Validate basic Draft-07 object/array/scalar constraints without third-party libs."""
     if not isinstance(schema, dict):
         return
@@ -564,7 +573,7 @@ def validate_json_schema(instance, schema, path="root"):
             validate_json_schema(item, item_schema, f"{path}[{idx}]")
 
 
-def review_prompt(args, prompt):
+def review_prompt(args: argparse.Namespace, prompt: str) -> str:
     scope = []
     if args.base:
         scope.append(f"Review changes against the specified base ref ({args.base}) using git diff {args.base}...HEAD.")
@@ -577,11 +586,11 @@ def review_prompt(args, prompt):
     return "\n\n".join(scope)
 
 
-def sidecar(out, suffix):
+def sidecar(out: Path, suffix: str) -> Path:
     return checked_path(out.with_name(out.name + suffix))
 
 
-def session_meta_path(session_file):
+def session_meta_path(session_file: Path | None) -> Path | None:
     if session_file is None:
         return None
     if session_file.name.endswith(".session_id"):
@@ -589,7 +598,11 @@ def session_meta_path(session_file):
     return checked_path(session_file.with_name(session_file.name + ".session.json"))
 
 
-def read_session_meta(session_file, expected_session_id=None, strict=False):
+def read_session_meta(
+    session_file: Path | None,
+    expected_session_id: str | None = None,
+    strict: bool = False,
+) -> dict[str, Any]:
     meta_file = session_meta_path(session_file)
     if meta_file is None or not meta_file.is_file():
         return {}
@@ -613,7 +626,7 @@ def read_session_meta(session_file, expected_session_id=None, strict=False):
     return data
 
 
-def select_session(args, session_file):
+def select_session(args: argparse.Namespace, session_file: Path | None) -> tuple[str, dict[str, Any]]:
     chosen_file = checked_path(args.session_file) if args.session_file is not None else session_file
     explicit_session = args.session is not None
     if explicit_session:
@@ -634,7 +647,7 @@ def select_session(args, session_file):
     return target, meta
 
 
-def new_output_path():
+def new_output_path() -> Path:
     directory = Path(tempfile.gettempdir()) / "antigravity-codex-delegate"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     chmod_private(directory, 0o700)
@@ -650,12 +663,12 @@ def new_output_path():
     return out
 
 
-def worktree_record_path(common_dir, worktree_path):
+def worktree_record_path(common_dir: Path | str, worktree_path: Path | str) -> Path:
     digest = hashlib.sha256(str(Path(worktree_path).resolve()).encode("utf-8")).hexdigest()[:24]
     return checked_path(Path(common_dir) / "antigravity-codex-delegate-worktrees" / f"{digest}.json")
 
 
-def read_worktree_record(common_dir, worktree_path):
+def read_worktree_record(common_dir: Path | str, worktree_path: Path | str) -> dict[str, Any] | None:
     path = worktree_record_path(common_dir, worktree_path)
     if not path.is_file():
         return None
@@ -666,11 +679,13 @@ def read_worktree_record(common_dir, worktree_path):
         return None
 
 
-def write_worktree_record(common_dir, worktree_path, record):
+def write_worktree_record(
+    common_dir: Path | str, worktree_path: Path | str, record: Mapping[str, Any]
+) -> None:
     write_private_text(worktree_record_path(common_dir, worktree_path), json.dumps(record, indent=2) + "\n")
 
 
-def create_managed_worktree(workspace, env):
+def create_managed_worktree(workspace: Path, env: Mapping[str, str]) -> tuple[Path, str, str, Path]:
     head = git(workspace, env, "rev-parse", "--verify", "HEAD")
     if head.returncode != 0:
         raise ValueError("--worktree requires a Git repository with at least one commit (HEAD)")
@@ -725,8 +740,8 @@ def create_managed_worktree(workspace, env):
     return resolved_wt, branch, base_commit, common_dir
 
 
-def git_summary(workspace, env, base_ref="HEAD"):
-    def output(*args):
+def git_summary(workspace: Path, env: Mapping[str, str], base_ref: str = "HEAD") -> tuple[str, str, str]:
+    def output(*args: str) -> str:
         result = git(workspace, env, *args)
         return result.stdout if result.returncode == 0 else ""
 
@@ -739,7 +754,7 @@ def git_summary(workspace, env, base_ref="HEAD"):
     return status.rstrip("\n"), stat.rstrip("\n"), "\n".join(preview)
 
 
-def run_agent(args):
+def run_agent(args: argparse.Namespace) -> int:
     mode = args.mode
     continuing = mode in ("resume", "fork")
     workspace = Path(args.workspace).expanduser().resolve()
@@ -907,9 +922,20 @@ def run_agent(args):
 
 
 def collect_run(
-    args, argv, env, source_workspace, effective_workspace, prompt, files,
-    staged_files, schema_obj, is_git_repo, worktree_branch, base_commit, run_meta,
-):
+    args: argparse.Namespace,
+    argv: list[str],
+    env: Mapping[str, str],
+    source_workspace: Path,
+    effective_workspace: Path,
+    prompt: bytes,
+    files: tuple[Path, Path, Path, Path],
+    staged_files: tuple[Path, Path, Path],
+    schema_obj: dict[str, Any] | None,
+    is_git_repo: bool,
+    worktree_branch: str | None,
+    base_commit: str | None,
+    run_meta: dict[str, Any],
+) -> int:
     mode = args.mode
     out, events_file, log_file, session_file = files
     stage_out, stage_events, stage_log = staged_files
@@ -1001,6 +1027,16 @@ def collect_run(
         status, stat, preview = git_summary(effective_workspace, env, diff_base) if is_git_repo else ("", "", "")
         report.update(git_status=status, git_diff_stat=stat, git_diff_preview=preview)
 
+    try:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import telemetry  # type: ignore
+
+        telemetry.append_event(telemetry.event_from_codex_report(report, parsed_result, source_workspace))
+    except Exception:
+        pass
+
     if args.json_result:
         print_json(report)
     else:
@@ -1025,12 +1061,12 @@ def collect_run(
     return exit_code
 
 
-def cleanup_worktree(args):
+def cleanup_worktree(args: argparse.Namespace) -> int:
     workspace = Path(args.path).expanduser().resolve()
     env = build_subprocess_env()
     report = {"ok": False, "path": str(workspace), "removed": False, "branch_deleted": None}
 
-    def finish(code, message):
+    def finish(code: int, message: str) -> int:
         report.update(ok=code == 0, error=message if code else None)
         if args.json:
             print_json(report)
@@ -1100,7 +1136,7 @@ def cleanup_worktree(args):
     return finish(0, message)
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
     modes.add_parser("doctor", help="check tools, login, and Codex CLI support").add_argument("--json", action="store_true")
@@ -1156,7 +1192,7 @@ def build_parser():
     return parser
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     handler = {"doctor": doctor, "list-models": list_models, "cleanup-worktree": cleanup_worktree}
     try:

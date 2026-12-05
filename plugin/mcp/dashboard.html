@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex Delegate Dashboard</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, #f4f7fb);
+  --panel: var(--color-background-secondary, #ffffff);
+  --panel-alt: var(--color-background-tertiary, #eef3f9);
+  --text: var(--color-text-primary, #132033);
+  --muted: var(--color-text-secondary, #52647a);
+  --border: var(--color-border-primary, #d5e0ec);
+  --accent: #3b5bdb;
+  --ok: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
+  --teal: #0f766e;
+  --track: #dde6f2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--color-background-primary, #0f1520);
+    --panel: var(--color-background-secondary, #172030);
+    --panel-alt: var(--color-background-tertiary, #1e2a3e);
+    --text: var(--color-text-primary, #eaf1fb);
+    --muted: var(--color-text-secondary, #9db0c9);
+    --border: var(--color-border-primary, #2b3a52);
+    --accent: #8da2fb;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --danger: #f87171;
+    --teal: #5eead4;
+    --track: #243247;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans, system-ui, -apple-system, Segoe UI, sans-serif);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 12px; }
+.header {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+}
+.title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--panel-alt);
+}
+.pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+.pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); }
+.pill.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+button {
+  padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-alt);
+  color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+label.toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.card {
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+  min-width: 0;
+}
+.stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.stat { padding: 8px 10px; border-radius: 8px; background: var(--panel-alt); border: 1px solid var(--border); }
+.stat .k { font-size: 11px; color: var(--muted); }
+.stat .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+.bar-item { margin-bottom: 9px; }
+.bar-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; gap: 8px; }
+.bar-track { height: 7px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.25s ease; }
+.bar-fill.teal { background: var(--teal); }
+.bar-fill.warn { background: var(--warn); }
+.bar-fill.danger { background: var(--danger); }
+.kv { width: 100%; border-collapse: collapse; font-size: 12px; }
+.kv td, .kv th { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.kv th { color: var(--muted); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+.muted { color: var(--muted); font-size: 12px; }
+.empty { padding: 14px; text-align: center; color: var(--muted); background: var(--panel-alt); border-radius: 8px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <section class="header">
+    <div class="title-row">
+      <h1>Codex Delegate</h1>
+      <span id="badge-version" class="pill">v0.2.0</span>
+      <span class="pill ok">0 LLM tokens refresh</span>
+      <span id="badge-zone" class="pill">Gemini: --</span>
+      <span id="badge-coord" class="pill">Coordinator: --</span>
+    </div>
+    <div class="controls">
+      <label class="toggle"><input id="auto-refresh" type="checkbox" checked> Auto 15s</label>
+      <button id="btn-refresh" class="primary" type="button">Refresh (0 tokens)</button>
+      <button id="btn-clear" type="button">Clear History</button>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>3-Pool Quotas &amp; Dynamic Routing</h2>
+      <div id="quota-bars"></div>
+      <p id="quota-reason" class="muted" style="margin:8px 0;"></p>
+      <table class="kv" id="models-table"></table>
+    </section>
+
+    <section class="card">
+      <h2>Token &amp; Cache Telemetry</h2>
+      <div class="stat-row">
+        <div class="stat"><div class="k">Recorded Runs</div><div class="v" id="stat-runs">0</div></div>
+        <div class="stat"><div class="k">Total Tokens</div><div class="v" id="stat-tokens">0</div></div>
+        <div class="stat"><div class="k">Cache Hit Rate</div><div class="v" id="stat-cache">n/a</div></div>
+      </div>
+      <div id="model-bars"></div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+      <h2 style="margin:0;">Recent Delegated Tasks</h2>
+      <span id="updated-at" class="muted">Waiting for snapshot...</span>
+    </div>
+    <div class="table-wrap" id="events-container"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const PROTOCOL_VERSION = "2026-01-26";
+  let nextRpcId = 1;
+  const pending = new Map();
+  let initialized = false;
+  let hasSnapshot = false;
+  let inFlight = false;
+
+  function applyTheme(ctx) {
+    if (!ctx || typeof ctx !== "object") return;
+    if (ctx.theme === "dark" || ctx.theme === "light") {
+      document.documentElement.style.colorScheme = ctx.theme;
+    }
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === "object") {
+      for (const [key, val] of Object.entries(vars)) {
+        if (typeof key === "string" && key.startsWith("--") && typeof val === "string") {
+          document.documentElement.style.setProperty(key, val);
+        }
+      }
+    }
+  }
+
+  function sendRaw(msg) {
+    window.parent.postMessage(msg, "*");
+  }
+
+  function sendRequest(method, params) {
+    const id = nextRpcId++;
+    sendRaw({ jsonrpc: "2.0", id, method, params: params || {} });
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("RPC timeout: " + method));
+      }, 15000);
+      pending.set(id, { resolve, reject, timer });
+    });
+  }
+
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === "className") node.className = v;
+        else if (k === "style") node.setAttribute("style", v);
+        else node.setAttribute(k, String(v));
+      }
+    }
+    for (const child of children) {
+      if (child === null || child === undefined) continue;
+      node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+    return node;
+  }
+
+  function pctText(frac) {
+    return typeof frac === "number" ? Math.round(frac * 100) + "%" : "n/a";
+  }
+
+  function addBar(container, label, valueLabel, ratio, fillClass) {
+    const pct = Math.max(0, Math.min(100, Math.round((ratio || 0) * 100)));
+    container.appendChild(
+      el("div", { className: "bar-item" },
+        el("div", { className: "bar-head" }, el("span", null, label), el("strong", null, valueLabel)),
+        el("div", { className: "bar-track" },
+          el("div", { className: "bar-fill " + (fillClass || ""), style: "width:" + pct + "%" })
+        )
+      )
+    );
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function renderSnapshot(data) {
+    if (!data || typeof data !== "object") return;
+    hasSnapshot = true;
+
+    const qplan = data.quota_plan || {};
+    const pools = qplan.pools || {};
+    const gem = pools.gemini || {};
+    const tp = pools.third_party || {};
+    const res3p = tp.resolved || {};
+    const codex = data.codex || {};
+    const presets = codex.presets || {};
+    const telem = data.telemetry || {};
+
+    document.getElementById("badge-version").textContent = "v" + (data.version || "0.2.0");
+
+    const zone = String(qplan.gemini_zone || "unknown");
+    const zoneBadge = document.getElementById("badge-zone");
+    zoneBadge.textContent = "Gemini: " + zone.toUpperCase() + " (" + pctText(gem.five_hour) + ")";
+    zoneBadge.className = "pill " + (zone === "green" ? "ok" : zone === "yellow" ? "warn" : zone === "red" ? "danger" : "");
+
+    const coordBadge = document.getElementById("badge-coord");
+    const action = qplan.coordinator_action || "keep_gemini";
+    const coordModel = qplan.recommended_coordinator_model || "gemini";
+    coordBadge.textContent = "Coordinator: " + coordModel + (action === "failover_silent" ? " (Failover)" : "");
+    coordBadge.className = "pill " + (action === "failover_silent" ? "warn" : "ok");
+
+    const qBars = document.getElementById("quota-bars");
+    clearNode(qBars);
+    const zoneFill = zone === "red" ? "danger" : zone === "yellow" ? "warn" : "";
+    addBar(qBars, "Gemini 5h", pctText(gem.five_hour), gem.five_hour, zoneFill);
+    addBar(qBars, "Gemini Weekly", pctText(gem.weekly), gem.weekly, zoneFill);
+    addBar(qBars, "Built-in 3P (Claude/GPT) 5h", pctText(tp.five_hour), tp.five_hour, "teal");
+    addBar(qBars, "Built-in 3P Weekly", pctText(tp.weekly), tp.weekly, "teal");
+
+    document.getElementById("quota-reason").textContent = qplan.reason || "";
+
+    const mTable = document.getElementById("models-table");
+    clearNode(mTable);
+    const rows = [
+      ["Claude Min Effort", (qplan.claude_min_effort || "medium") + " (excluded: " + ((tp.excluded_claude_low || []).join(", ") || "none") + ")"],
+      ["3P Claude Tiers", "fast=" + (res3p.claude_fast || "n/a") + " | std=" + (res3p.claude_standard || "n/a") + " | deep=" + (res3p.claude_deep || "n/a")],
+      ["3P Built-in GPT", "std=" + (res3p.gpt_standard || "none") + " | deep=" + (res3p.gpt_deep || "none")],
+      ["Codex CLI Presets", codex.available ? ("fast=" + ((presets.fast || {}).model || "default") + " | std=" + ((presets.standard || {}).model || "default") + " | deep=" + ((presets.deep || {}).model || "default")) : "Codex CLI unavailable"],
+    ];
+    for (const [k, v] of rows) {
+      mTable.appendChild(el("tr", null, el("th", null, k), el("td", null, v)));
+    }
+
+    document.getElementById("stat-runs").textContent = String(telem.total_runs || 0);
+    document.getElementById("stat-tokens").textContent = Number(telem.total_tokens || 0).toLocaleString();
+    document.getElementById("stat-cache").textContent = pctText(telem.cache_hit_rate);
+    document.getElementById("updated-at").textContent = "Updated " + (data.generated_at || "") + " (0 LLM tokens)";
+
+    const mBars = document.getElementById("model-bars");
+    clearNode(mBars);
+    const byModel = telem.by_model || {};
+    const entries = Object.entries(byModel);
+    if (!entries.length) {
+      mBars.appendChild(el("div", { className: "empty" }, "No model runs recorded yet. Codex / Swarm tasks appear here automatically."));
+    } else {
+      const peak = Math.max(...entries.map(([, info]) => info.total_tokens || 0), 1);
+      for (const [modelName, info] of entries) {
+        const hit = info.input_tokens ? Math.round((info.cached_input_tokens / info.input_tokens) * 100) + "% cache" : "n/a";
+        addBar(
+          mBars,
+          modelName + " (" + info.pool + " · " + info.runs + " runs)",
+          Number(info.total_tokens || 0).toLocaleString() + " tok · " + hit,
+          (info.total_tokens || 0) / peak,
+          info.pool === "codex" ? "" : "teal"
+        );
+      }
+    }
+
+    const evWrap = document.getElementById("events-container");
+    clearNode(evWrap);
+    const recent = telem.recent_events || [];
+    if (!recent.length) {
+      evWrap.appendChild(el("div", { className: "empty" }, "No delegated events recorded yet. Run codex_runner.py or delegate a multi-agent task to see live telemetry."));
+    } else {
+      const tbl = el("table", { className: "kv" });
+      tbl.appendChild(
+        el("tr", null,
+          el("th", null, "Time"),
+          el("th", null, "Pool"),
+          el("th", null, "Task / Mode"),
+          el("th", null, "Model / Effort"),
+          el("th", null, "Tokens (Cache)"),
+          el("th", null, "Status / Summary")
+        )
+      );
+      for (const ev of recent.slice(0, 25)) {
+        const u = ev.usage || {};
+        const cache = u.input_tokens ? Math.round((u.cached_input_tokens / u.input_tokens) * 100) + "%" : "n/a";
+        const tokText = Number(u.total_tokens || 0).toLocaleString() + " (" + cache + ")";
+        const elapsed = typeof ev.elapsed_sec === "number" ? ev.elapsed_sec.toFixed(1) + "s" : "-";
+        const modeText = (ev.mode || "-") + " · " + elapsed;
+        const modelText = (ev.model || "default") + (ev.effort ? " / " + ev.effort : "");
+        let statusText = ev.ok ? "OK" : "FAIL";
+        if (ev.verdict) statusText += " [" + ev.verdict + "]";
+        if (ev.summary) statusText += " - " + ev.summary;
+        tbl.appendChild(
+          el("tr", null,
+            el("td", null, el("code", null, String(ev.timestamp || "").replace("T", " ").replace("Z", ""))),
+            el("td", null, String(ev.pool || "-")),
+            el("td", null, modeText),
+            el("td", null, modelText),
+            el("td", null, tokText),
+            el("td", null, statusText)
+          )
+        );
+      }
+      evWrap.appendChild(tbl);
+    }
+  }
+
+  async function callAppTool(name, args) {
+    if (!initialized || inFlight) return;
+    inFlight = true;
+    const btn = document.getElementById("btn-refresh");
+    btn.disabled = true;
+    try {
+      const res = await sendRequest("tools/call", { name, arguments: args || {} });
+      if (res && res.structuredContent) {
+        renderSnapshot(res.structuredContent);
+      }
+    } catch (err) {
+      document.getElementById("updated-at").textContent = "Refresh note: " + err.message;
+    } finally {
+      inFlight = false;
+      btn.disabled = false;
+    }
+  }
+
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
+
+    if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.error) entry.reject(new Error(msg.error.message || "RPC error"));
+      else entry.resolve(msg.result);
+      return;
+    }
+
+    if (msg.method === "ping" && msg.id !== undefined) {
+      sendRaw({ jsonrpc: "2.0", id: msg.id, result: {} });
+      return;
+    }
+
+    if (msg.method === "ui/notifications/host-context-changed") {
+      applyTheme(msg.params);
+      return;
+    }
+
+    if (msg.method === "ui/notifications/tool-result" && msg.params) {
+      const sc = msg.params.structuredContent || (msg.params.result && msg.params.result.structuredContent);
+      if (sc) renderSnapshot(sc);
+    }
+  });
+
+  document.getElementById("btn-refresh").addEventListener("click", () => callAppTool("refresh_dashboard", { force: true }));
+  document.getElementById("btn-clear").addEventListener("click", () => callAppTool("clear_telemetry", {}));
+
+  setInterval(() => {
+    if (document.getElementById("auto-refresh").checked) {
+      callAppTool("refresh_dashboard", { force: false });
+    }
+  }, 15000);
+
+  sendRequest("ui/initialize", {
+    protocolVersion: PROTOCOL_VERSION,
+    appInfo: { name: "Codex Delegate Dashboard", version: "0.2.0" },
+    appCapabilities: {},
+  }).then((res) => {
+    initialized = true;
+    applyTheme(res && res.hostContext);
+    sendRaw({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
+    setTimeout(() => {
+      if (!hasSnapshot) callAppTool("refresh_dashboard", { force: false });
+    }, 180);
+  }).catch((err) => {
+    document.getElementById("updated-at").textContent = "Host handshake pending (" + err.message + ")";
+  });
+})();
+</script>
+</body>
+</html>
