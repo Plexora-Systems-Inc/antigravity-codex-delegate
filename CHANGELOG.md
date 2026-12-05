@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.0] - 2026-12-04
+
+### Added
+- **Default-On 3-Pool Multi-Model Routing (`quota_router.py`)**: Expands orchestration across Antigravity Gemini subagents, Antigravity built-in Claude/GPT models (dispatched via native `swarm`), and local OpenAI Codex CLI (`codex_runner.py`), using 0-token `agy usage --json` and `agy models` discovery with zero hardcoded model slugs.
+- **Claude `medium+` Effort Floor**: Strictly filters out all `*-low` / `(Low)` built-in Claude variants during discovery and routing, defaulting routine 3P tasks to Sonnet (`medium`/`high`) and reserving Opus (`medium`/`high`) for complex architecture or Coordinator failover.
+- **Silent Coordinator Failover**: When Gemini quota drops into the red zone (`5h <= 10%` or `weekly <= 10%`) while the 3P Claude/GPT pool has headroom (`> 15%`), seamlessly switches the Swarm Coordinator via `swarm(action="model")`, preserves `.agents/state.md` 5-layer context synchronization, and reports the switch.
+- **3-Pool Visual Demo & Post-Install Telemetry**: Upgraded `visual_demo.py`, `scripts/install.sh`, and `scripts/install.ps1` to verify and display multi-pool quota levels, resolved 3P models, excluded `-low` variants, and Coordinator failover flows in CLI, HTML, and Markdown/Mermaid reports.
+- **0-Token Antigravity MCP App Dashboard**: Added `plugin/mcp_config.json`, stdlib `plugin/mcp/dashboard_server.py`, self-contained `plugin/mcp/dashboard.html`, and automatic `telemetry.py` (`events.jsonl`) logging from `codex_runner.py`, surfacing live quotas, model assignments, and token/cache telemetry in Antigravity App's side pane `+` menu and sidebar with zero LLM token overhead on refresh.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

@@ -8,26 +8,26 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-**面向 Google Antigravity 的 Gemini × OpenAI Codex CLI 混合编排插件（v0.1.0）**
+**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.2.0）**
 
-`antigravity-codex-delegate` 由 **Antigravity (Gemini)** 担任主控架构师与总协调者（Lead Orchestrator），按任务复杂度与读写边界自动调度本地 **OpenAI Codex CLI**（`codex-worker` / `codex-reviewer`）与原生 **Gemini 子代理**（`flash_lite` / `flash` / `pro` / `research` / `browser`）。通过动态 Preset 路由、Worktree 写入隔离、5 层上下文共享以及限定范围的跨模型互审闭环，在保证工程质量的同时显著降低高阶推理 Token 消耗。
+`antigravity-codex-delegate` 默认启用**三池独立额度协同路由**：由 **Antigravity 主控**（默认 Gemini；当 Gemini 额度触及红线时静默无损切换至内置 Claude Opus / 旗舰 3P 模型）统筹全局，结合原生 **Gemini 子代理**（`flash_lite`/`flash`/`pro`/`research`/`browser`）、**Antigravity 内置 Claude 与 GPT 模型**（通过原生 `swarm` 调度，内置 Claude 强制最低 `medium` 推理强度）以及本地 **OpenAI Codex CLI**（`codex-worker` / `codex-reviewer`）。通过 0 Token 配额体检、Worktree 隔离与 5 层共享上下文契约，实现更低限额碰撞风险与稳定工程质量。
 
 ---
 
 ## 1. 架构概览
 
 ```text
-User ──▶ Antigravity Gemini (Lead Orchestrator: 需求对齐 / 架构设计 / 路由调度 / 合并验收)
-           ├──▶ invoke_subagent("codex-worker")    ──▶ codex_runner.py execute / resume / fork (--worktree)
-           ├──▶ invoke_subagent("codex-reviewer")  ──▶ codex_runner.py review (-s read-only, P0-P3)
-           └──▶ Antigravity 原生子代理 / run_workflow (research / browser / flash_lite / flash / pro)
+User ──▶ Antigravity 主控（默认 Gemini；红区通过 swarm(action="model") 静默热切 Opus / 旗舰 3P）
+           ├──▶ invoke_subagent("codex-worker")   ──▶ codex_runner.py execute / resume / fork (--worktree)
+           ├──▶ invoke_subagent("codex-reviewer") ──▶ codex_runner.py review (-s read-only, P0-P3)
+           ├──▶ 原生 swarm（内置 3P 额度池）       ──▶ Claude Sonnet/Opus（最低 medium，禁用 Low）& 内置 GPT
+           └──▶ 原生 Gemini 子代理 / run_workflow  ──▶ research / browser / flash_lite / flash / pro
 ```
 
 核心分工：
-- **Gemini（主控编排者）**：掌控需求澄清、技术方案对齐、任务分包、并行调度、跨模块整合与最终验收。
-- **`codex-worker`（受限写入执行代理）**：在 `workspace-write` 沙箱或独立 Git Worktree（`--worktree`）中执行有明确边界的实现、重构与 Bug 修复任务，输出结构化 JSON 执行报告。
-- **`codex-reviewer`（严格只读审查代理）**：强制 `-s read-only` 运行设计审计、代码审查与红队对抗审查（`--adversarial`），仅在限定范围内扫描并输出 `P0`–`P3` 分级报告。
-- **`codex_runner.py`**：零第三方依赖的纯 Python 标准库运行器，统一封装 `doctor`、`list-models`、`execute`、`review`、`resume`、`fork` 与 `cleanup-worktree`。
+- **主控与 0 Token 配额路由（`quota_router.py`）**：零成本探测 `agy usage --json` 与 `agy models`，动态评估 Gemini 池与 3P（Claude/GPT）池水位，**严格过滤所有 `*-low` Claude 模型**，并在 Gemini 红区（`5h <= 10%` 或 `weekly <= 10%`）时同步 `.agents/state.md` 并静默切换主控。
+- **`codex-worker` / `codex-reviewer` 与 `codex_runner.py`**：纯标准库驱动本地 Codex CLI 完成隔离 Git Worktree 实现、动态 Preset 解析及严格只读（`-s read-only`）红队审查。
+- **内置 Claude/GPT 协同（原生 `swarm`）**：利用与 Gemini 分离的 3P 额度池承担架构二审、复杂语义重构或主控接管，同时共享同一套 5 层上下文规范。
 
 ---
 
@@ -134,7 +134,15 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
   - 仅 **`P0` / `P1`** 问题触发强制返工（固定通过原写者的 `resume` 会话修复）；
   - 最多允许 **2 轮跨模型返工闭环**，超出后由主控依据设计契约与自动化测试结果裁决或升级交由用户决策。
 
-### 3.4 5 层跨代理上下文共享
+### 3.4 三池配额感知、Claude `medium+` 下限与主控静默热切
+
+- **默认开启三池路由（`quota_router.py`）**：零 Token 融合 `agy usage --json`、`agy models` 与 `~/.codex/models_cache.json`：
+  - **绿区**（`5h > 25%` 且 `weekly > 20%`）：Gemini、内置 Claude/GPT（via `swarm`）与 Codex CLI 按各自专长自然分工。
+  - **黄区**（`5h <= 25%` 或 `weekly <= 20%`）：将繁重开发/审查主动分流到内置 Claude/GPT 与 Codex CLI，保留 Gemini 轻度协调额度。
+  - **红区**（`5h <= 10%` 或 `weekly <= 10%` 且 3P 池余量 `> 15%`）：先更新 `.agents/state.md`，再调用 `swarm(action="model", model="<动态旗舰 3P>")` **保留上下文静默热切主控**并在汇报中写明。
+- **Claude 最低 `medium` 推理下限**：自动排除全部 `*-low` / `(Low)` 模型；日常 3P 任务优先使用 Sonnet `medium`/`high`，高难架构或接管主控时才动用 Opus `medium`/`high`。
+
+### 3.5 三池统一的 5 层跨代理上下文共享
 
 1. **精简根目录 `AGENTS.md`（<= 100 行）**：仅沉淀仓库结构、规范与构建/测试入口。
 2. **单写者热交接状态 `.agents/state.md`（<= 60 行）**：仅由主控维护当前里程碑、接口契约与已变更文件。
@@ -178,9 +186,10 @@ python demo\visual_demo.py --mock
 python demo\visual_demo.py --live
 ```
 
-### 4.2 在 Antigravity Desktop App 中查看可视化报告
+### 4.2 在 Antigravity Desktop App 中实时观测与查看可视化报告
 
-`visual_demo.py` 支持直接导出可在浏览器/侧栏打开的 **HTML 交互式仪表板** 与适合作为 **Antigravity Artifact** 展示的 **Markdown + Mermaid 报告**：
+- **内置 0 Token 实时 MCP App 看板（`Codex Delegate`）**：通过 `mcp_config.json` 与纯标准库 `plugin/mcp/dashboard_server.py` 提供。每次运行 `codex_runner.py` 会自动向本地 `~/.gemini/antigravity/codex-delegate/events.jsonl` 追加一条精简遥测记录。在 Antigravity App 中直接点击**右侧辅助窗格 `+` 菜单**或**左侧全局栏**里的 **`Codex Delegate`**（或让对话调用 `open_dashboard`），即可实时查看三池配额水位、动态分配的模型、主控热切状态与 Codex Token/缓存命中图；前端手动/自动刷新走 `app-only` 工具（`refresh_dashboard`），**全程消耗 0 LLM Token**。
+- **静态 HTML 与 Markdown / Mermaid 报告（`visual_demo.py`）**：`visual_demo.py` 还可导出独立的 **HTML 交互式仪表板** 与适合作为 **Antigravity Artifact** 展示的 **Markdown + Mermaid 报告**：
 
 ```bash
 # macOS / Linux

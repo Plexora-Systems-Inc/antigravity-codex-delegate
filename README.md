@@ -8,26 +8,26 @@
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-**Hybrid Gemini × OpenAI Codex CLI Orchestration Plugin for Google Antigravity (v0.1.0)**
+**Hybrid 3-Pool Orchestration Plugin (Gemini × Built-in Claude/GPT × Codex CLI) for Google Antigravity (v0.2.0)**
 
-`antigravity-codex-delegate` puts **Antigravity (Gemini)** in the role of Lead Architect and Orchestrator, dynamically delegating bounded implementation, refactoring, bugfix, and read-only review subtasks to the local **OpenAI Codex CLI** (`codex-worker` / `codex-reviewer`) alongside native **Antigravity subagents** (`flash_lite` / `flash` / `pro` / `research` / `browser`). Through dynamic preset routing, Git worktree write isolation, 5-layer context sharing, and scoped cross-model review loops, it maintains high engineering rigor while minimizing unnecessary frontier-model token usage.
+`antigravity-codex-delegate` puts **Antigravity** in the role of Lead Architect and Orchestrator, dynamically routing work across **three independent quota pools** by default: **Antigravity Gemini subagents** (`flash_lite`/`flash`/`pro`/`research`/`browser`), **Antigravity built-in Claude & GPT models** (via native `swarm`, enforcing a `medium+` floor for Claude and silent Coordinator failover if Gemini hits quota limits), and local **OpenAI Codex CLI** (`codex-worker`/`codex-reviewer` with `--worktree` isolation and scoped reviews). All pools share one lean 5-layer context contract.
 
 ---
 
 ## 1. Architecture Overview
 
 ```text
-User ──▶ Antigravity Gemini (Lead Orchestrator: requirements / architecture / routing / integration)
-           ├──▶ invoke_subagent("codex-worker")    ──▶ codex_runner.py execute / resume / fork (--worktree)
-           ├──▶ invoke_subagent("codex-reviewer")  ──▶ codex_runner.py review (-s read-only, P0-P3)
-           └──▶ Antigravity native subagents / run_workflow (research / browser / flash_lite / flash / pro)
+User ──▶ Antigravity Coordinator (Gemini default; silent swarm(action="model") failover to Opus/top 3P if red)
+           ├──▶ invoke_subagent("codex-worker")   ──▶ codex_runner.py execute / resume / fork (--worktree)
+           ├──▶ invoke_subagent("codex-reviewer") ──▶ codex_runner.py review (-s read-only, P0-P3)
+           ├──▶ native swarm (built-in 3P pool)   ──▶ Claude Sonnet/Opus (medium+ only, no Low) & built-in GPT
+           └──▶ Antigravity Gemini subagents      ──▶ research / browser / flash_lite / flash / pro
 ```
 
 Core responsibilities:
-- **Gemini (Lead Orchestrator)**: Owns requirement alignment, technical design, task decomposition, parallel scheduling, cross-module integration, and final acceptance.
-- **`codex-worker` (Bounded Write Agent)**: Executes well-scoped implementation, refactoring, and bugfix tasks inside a `workspace-write` sandbox or an isolated Git worktree (`--worktree`), returning structured JSON execution reports.
-- **`codex-reviewer` (Strict Read-Only Review Agent)**: Runs design critiques, code reviews, and adversarial red-team audits (`--adversarial`) with `-s read-only`, scoped strictly to changed files/diffs and returning severity-ranked `P0`–`P3` findings.
-- **`codex_runner.py`**: Zero-dependency Python standard-library runner exposing `doctor`, `list-models`, `execute`, `review`, `resume`, `fork`, and `cleanup-worktree`.
+- **Coordinator & 0-Token Quota Router (`quota_router.py`)**: Checks `agy usage --json` and `agy models` at 0 API tokens, steers tasks across all 3 pools, keeps Claude at **`medium` effort or higher** (never `Low`), and silently fails the Coordinator over to Opus/flagship 3P when Gemini reaches the red zone (`5h <= 10%` or `weekly <= 10%`).
+- **`codex-worker` / `codex-reviewer` & `codex_runner.py`**: Pure-stdlib runner handling isolated Git worktree coding, dynamic presets (`fast`/`standard`/`deep`), and strict `-s read-only` scoped red-team reviews.
+- **Built-in Claude/GPT via Native `swarm`**: Dispatches semantic refactors or second-opinion design reviews using Antigravity's separate 3P quota pool while sharing `.agents/state.md`.
 
 ---
 
@@ -134,7 +134,15 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
   - Only **`P0` / `P1`** findings trigger mandatory rework (fixed via the original writer's `resume` session);
   - At most **2 cross-model rework rounds** are allowed before the orchestrator resolves against the design contract/tests or escalates to the user.
 
-### 3.4 5-Layer Cross-Agent Context Sharing
+### 3.4 3-Pool Quota Sensing, `medium+` Claude Floor & Silent Coordinator Failover
+
+- **Default-on 3-pool routing (`quota_router.py`)**: Combines `agy usage --json` and `agy models` (0 API tokens) with `~/.codex/models_cache.json`.
+  - **Green** (`5h > 25%`, `weekly > 20%`): Balanced delegation across Gemini, built-in Claude/GPT (via `swarm`), and local Codex CLI.
+  - **Yellow** (`5h <= 25%` or `weekly <= 20%`): Offloads heavy coding/reviews to built-in Claude/GPT and Codex CLI while preserving Gemini for orchestration.
+  - **Red** (`5h <= 10%` or `weekly <= 10%`, with 3P headroom `> 15%`): Syncs `.agents/state.md` and silently fails the Coordinator over via `swarm(action="model", model="<resolved-top-3p>")`, reporting the switch afterward.
+- **Claude `medium+` minimum effort**: All `*-low` / `(Low)` built-in Claude models are filtered out automatically; routine 3P tasks use Sonnet `medium`/`high` while reserving Opus `medium`/`high` for complex architecture or failover.
+
+### 3.5 5-Layer Cross-Agent Context Sharing (Unified Across All 3 Pools)
 
 1. **Lean Root `AGENTS.md` (≤ 100 lines)**: Repository layout, conventions, and build/test commands only.
 2. **Single-Writer Hot Handoff `.agents/state.md` (≤ 60 lines)**: Maintained solely by the orchestrator with current milestones, interface contracts, and modified files.
@@ -178,9 +186,10 @@ python demo\visual_demo.py --mock
 python demo\visual_demo.py --live
 ```
 
-### 4.2 Inspect Visual Reports in Antigravity Desktop App
+### 4.2 Live Telemetry & Visual Reports in Antigravity Desktop App
 
-`visual_demo.py` exports both a self-contained **interactive HTML dashboard** and a **Markdown + Mermaid report** suitable for Antigravity Artifacts:
+- **Built-in 0-Token Live MCP App Dashboard (`Codex Delegate`)**: Included via `mcp_config.json` + zero-dependency `plugin/mcp/dashboard_server.py`. Every `codex_runner.py` run automatically appends a compact record to local `~/.gemini/antigravity/codex-delegate/events.jsonl`. Open **Codex Delegate** directly from the Antigravity App side pane **`+` menu** or **left sidebar** (or ask the agent to run `open_dashboard`) to monitor 3-pool quotas, dynamically assigned models, Coordinator failover status, and token/cache-hit charts — refreshes call an `app-only` tool (`refresh_dashboard`) that consumes **0 LLM tokens**.
+- **Static HTML & Markdown / Mermaid Artifacts (`visual_demo.py`)**: `visual_demo.py` also exports a self-contained **interactive HTML dashboard** and a **Markdown + Mermaid report** suitable for Antigravity Artifacts:
 
 ```bash
 # macOS / Linux
