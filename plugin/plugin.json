@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "antigravity-codex-delegate",
   "displayName": "Codex Delegate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Default-on 3-pool hybrid orchestrator pairing Antigravity Gemini, Antigravity built-in Claude/GPT (via native swarm), and local OpenAI Codex CLI: 0-token quota sensing, silent Coordinator failover, dynamic presets, worktree isolation, 5-layer context sharing, and scoped review loops.",
   "logo": "assets/logo.svg",
   "license": "Apache-2.0",
@@ -17,8 +17,8 @@
     "swarm"
   ],
   "suggestedPrompts": [
-    "用 antigravity-codex-delegate 先和我对齐需求设计，再自动分包给 Codex、内置 Claude/GPT 与 Gemini 子代理协作实现",
-    "用 codex-reviewer 对指定文件或未提交改动做一次严格只读的红队对抗审查",
-    "运行本插件的本地可视化体检与演示，并用图表汇报三池配额、动态预设、无损切主控和互审流程"
+    "Use antigravity-codex-delegate to align on requirements and design first, then orchestrate implementation across Codex, built-in Claude/GPT, and Gemini subagents",
+    "Run a strict read-only adversarial red-team review with codex-reviewer on my uncommitted changes or specified files",
+    "Run the local visual doctor and demo for antigravity-codex-delegate and report 3-pool quotas, dynamic presets, silent failover, and cross-model review results"
   ]
 }
