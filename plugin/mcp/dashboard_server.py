@@ -45,7 +45,12 @@ def _tool_definitions() -> list[dict[str, Any]]:
                     "force": {
                         "type": "boolean",
                         "description": "Bypass the short in-memory quota/preset cache.",
-                    }
+                    },
+                    "action": {
+                        "type": "string",
+                        "enum": ["snapshot", "clear"],
+                        "description": "Optional action: 'snapshot' (default) or 'clear' to reset local telemetry.",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -277,7 +282,13 @@ def handle_request(req: dict[str, Any], state: DashboardState) -> dict[str, Any]
     if method == "tools/call":
         tool_name = params.get("name")
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
-        if tool_name in {"open_dashboard", "refresh_dashboard"}:
+        if tool_name == "open_dashboard":
+            if arguments.get("action") == "clear":
+                telemetry.clear_events(state.telemetry_paths())
+                return ok(state.snapshot(force=False))
+            force = bool(arguments.get("force", False))
+            return ok(state.snapshot(force=force))
+        if tool_name == "refresh_dashboard":
             force = bool(arguments.get("force", False))
             return ok(state.snapshot(force=force))
         if tool_name == "clear_telemetry":

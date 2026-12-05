@@ -100,8 +100,10 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
             json.dumps({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "ui://delegate/dashboard.html"}}),
             json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/list", "params": {}}),
             json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "open_dashboard", "arguments": {}}}),
-            json.dumps({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "refresh_dashboard", "arguments": {"force": False}}}),
-            json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "clear_telemetry", "arguments": {}}}),
+            json.dumps({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "open_dashboard", "arguments": {"force": True}}}),
+            json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "refresh_dashboard", "arguments": {"force": False}}}),
+            json.dumps({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "open_dashboard", "arguments": {"action": "clear"}}}),
+            json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "clear_telemetry", "arguments": {}}}),
         ]) + "\n"
 
         env = os.environ.copy()
@@ -117,7 +119,7 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         replies = {item["id"]: item for item in map(json.loads, proc.stdout.splitlines())}
-        self.assertEqual(set(replies.keys()), {1, 2, 3, 4, 5, 6, 7})
+        self.assertEqual(set(replies.keys()), {1, 2, 3, 4, 5, 6, 7, 8, 9})
 
         self.assertEqual(replies[1]["result"]["serverInfo"]["name"], server.SERVER_NAME)
         res_list = replies[2]["result"]["resources"]
@@ -127,10 +129,14 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
         html_doc = replies[3]["result"]["contents"][0]["text"]
         self.assertIn("2026-01-26", html_doc)
         self.assertIn("ui/initialize", html_doc)
+        self.assertIn('callAppTool("open_dashboard"', html_doc)
+        self.assertNotIn("refresh_dashboard", html_doc)
+        self.assertNotIn("clear_telemetry", html_doc)
         self.assertNotIn("<script src=", html_doc)
 
         tools = {t["name"]: t for t in replies[4]["result"]["tools"]}
         self.assertEqual(tools["open_dashboard"]["_meta"]["ui"]["resourceUri"], "ui://delegate/dashboard.html")
+        self.assertIn("action", tools["open_dashboard"]["inputSchema"]["properties"])
         eps = tools["open_dashboard"]["_meta"]["com.google.antigravity/ui"]["entrypoints"]
         self.assertEqual({e["type"] for e in eps}, {"aux_pane", "global"})
         self.assertEqual(tools["refresh_dashboard"]["_meta"]["ui"]["visibility"], ["app"])
@@ -141,10 +147,16 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
         self.assertEqual(sc_open["telemetry"]["total_runs"], 1)
         self.assertEqual(sc_open["telemetry"]["total_tokens"], 5300)
 
-        sc_refresh = replies[6]["result"]["structuredContent"]
+        sc_force = replies[6]["result"]["structuredContent"]
+        self.assertEqual(sc_force["telemetry"]["total_runs"], 1)
+
+        sc_refresh = replies[7]["result"]["structuredContent"]
         self.assertEqual(sc_refresh["telemetry"]["total_runs"], 1)
 
-        sc_clear = replies[7]["result"]["structuredContent"]
+        sc_open_clear = replies[8]["result"]["structuredContent"]
+        self.assertEqual(sc_open_clear["telemetry"]["total_runs"], 0)
+
+        sc_clear = replies[9]["result"]["structuredContent"]
         self.assertEqual(sc_clear["telemetry"]["total_runs"], 0)
 
     def test_codex_runner_collect_run_records_telemetry_without_polluting_home(self) -> None:
