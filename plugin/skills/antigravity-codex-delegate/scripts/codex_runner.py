@@ -941,6 +941,30 @@ def collect_run(
     stage_out, stage_events, stage_log = staged_files
 
     started = time.monotonic()
+    telemetry_mod = None
+    run_id = f"{os.getpid()}-{int(time.time() * 1000)}"
+    try:
+        script_dir = str(Path(__file__).resolve().parent)
+        if script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        import telemetry as _telemetry  # type: ignore
+
+        telemetry_mod = _telemetry
+        telemetry_mod.write_active_run(
+            run_id,
+            {
+                "pid": os.getpid(),
+                "mode": mode,
+                "preset": run_meta["preset"],
+                "model": run_meta["model"],
+                "effort": run_meta["effort"],
+                "workspace": str(source_workspace),
+                "events_file": str(stage_events),
+            },
+        )
+    except Exception:
+        telemetry_mod = None
+
     with stage_events.open("xb") as events, stage_log.open("xb") as log:
         chmod_private(stage_events)
         chmod_private(stage_log)
@@ -956,6 +980,12 @@ def collect_run(
         except OSError as error:
             log.write(f"Could not launch Codex: {error}\n".encode())
             exit_code = 1
+        finally:
+            if telemetry_mod is not None:
+                try:
+                    telemetry_mod.remove_active_run(run_id)
+                except Exception:
+                    pass
     elapsed = round(time.monotonic() - started, 3)
 
     write_private_bytes(events_file, stage_events.read_bytes())

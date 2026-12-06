@@ -108,6 +108,7 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
 
         env = os.environ.copy()
         env["ACD_TELEMETRY_FILE"] = str(self.telemetry_file)
+        env["ACD_BRAIN_DIR"] = ""
         proc = subprocess.run(
             [sys.executable, str(MCP_DIR / "dashboard_server.py"), "--data-dir", str(self.root)],
             input=requests,
@@ -205,6 +206,170 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
         self.assertEqual(summary["total_runs"], 1)
         self.assertEqual(summary["total_tokens"], 145)
         self.assertEqual(summary["recent_events"][0]["pool"], "codex")
+        self.assertEqual(summary["recent_events"][0]["plugin"], "antigravity-codex-delegate")
+        self.assertEqual(summary["recent_events"][0]["status"], "done")
+
+    def test_active_codex_run_live_running_and_interrupted_detection(self) -> None:
+        partial_events = self.root / "partial.events.jsonl"
+        partial_events.write_text(
+            json.dumps({
+                "type": "turn.completed",
+                "usage": {"input_tokens": 300, "cached_input_tokens": 200, "output_tokens": 50},
+            }) + "\n",
+            encoding="utf-8",
+        )
+        self.assertTrue(
+            telemetry.write_active_run(
+                "live-run-1",
+                {
+                    "pid": os.getpid(),
+                    "mode": "execute",
+                    "preset": "standard",
+                    "model": "gpt-6.2-sol",
+                    "effort": "high",
+                    "workspace": str(self.root),
+                    "events_file": str(partial_events),
+                },
+                telemetry_path=self.telemetry_file,
+            )
+        )
+        self.assertTrue(
+            telemetry.write_active_run(
+                "dead-run-2",
+                {
+                    "pid": 9999999,
+                    "mode": "review",
+                    "preset": "standard",
+                    "model": "gpt-6.2-sol",
+                    "effort": "high",
+                    "workspace": str(self.root),
+                },
+                telemetry_path=self.telemetry_file,
+            )
+        )
+
+        summary = telemetry.read_all_events(paths=[self.telemetry_file], include_brain=False)
+        self.assertEqual(summary["total_runs"], 2)
+        self.assertEqual(summary["active_runs"], 1)
+        by_id = {ev["run_id"]: ev for ev in summary["recent_events"]}
+        self.assertEqual(by_id["live-run-1"]["status"], "running")
+        self.assertEqual(by_id["live-run-1"]["plugin"], "antigravity-codex-delegate")
+        self.assertEqual(by_id["live-run-1"]["usage"]["total_tokens"], 350)
+        self.assertEqual(by_id["dead-run-2"]["status"], "interrupted")
+
+        telemetry.remove_active_run("live-run-1", telemetry_path=self.telemetry_file)
+        telemetry.remove_active_run("dead-run-2", telemetry_path=self.telemetry_file)
+        after = telemetry.read_all_events(paths=[self.telemetry_file], include_brain=False)
+        self.assertEqual(after["total_runs"], 0)
+
+    def test_brain_scanner_multipool_statuses_plugins_and_clear_marker(self) -> None:
+        brain = self.root / "brain"
+        parent_id = "conv-parent-1"
+        p_sys = brain / parent_id / ".system_generated"
+        (p_sys / "subagents").mkdir(parents=True)
+        (p_sys / "swarm").mkdir(parents=True)
+        (p_sys / "logs").mkdir(parents=True)
+
+        # Parent transcript records a 429 error for sub-err
+        (p_sys / "logs" / "transcript.jsonl").write_text(
+            json.dumps({
+                "type": "SYSTEM_MESSAGE",
+                "content": 'The subagent Swarm Worker (sub-err) with id "sub-err" encountered an error: RESOURCE_EXHAUSTED (code 429)',
+            }) + "\n",
+            encoding="utf-8",
+        )
+
+        # Swarm members file
+        (p_sys / "swarm" / "members.json").write_text(
+            json.dumps({
+                "title": "Test Swarm",
+                "members": {
+                    "reviewer": {
+                        "conversation_id": "sub-wait",
+                        "role": "worker",
+                        "phase": "WAITING",
+                        "applied_model": "claude-sonnet-5-5-high",
+                        "killed": False,
+                    },
+                    "errored": {
+                        "conversation_id": "sub-err",
+                        "role": "worker",
+                        "phase": "KILLED",
+                        "applied_model": "claude-sonnet-5-5-high",
+                        "killed": True,
+                    },
+                },
+            }),
+            encoding="utf-8",
+        )
+
+        def mk_sub(sub_id: str, type_name: str, role: str, state: str, steps: list[dict[str, Any]], stale_sec: float = 0.0) -> None:
+            (p_sys / "subagents" / f"{sub_id}.json").write_text(
+                json.dumps({
+                    "conversationId": sub_id,
+                    "subagentDescriptor": {"typeName": type_name, "role": role},
+                    "state": state,
+                }),
+                encoding="utf-8",
+            )
+            t_path = brain / sub_id / ".system_generated" / "logs" / "transcript.jsonl"
+            t_path.parent.mkdir(parents=True)
+            t_path.write_text("\n".join(json.dumps(s) for s in steps) + "\n", encoding="utf-8")
+            if stale_sec > 0:
+                old = os.path.getmtime(t_path) - stale_sec
+                os.utime(t_path, (old, old))
+
+        mk_sub("sub-done", "research", "Codebase Analyst", "SUBAGENT_STATE_ALIVE", [
+            {"type": "USER_INPUT", "status": "DONE", "created_at": "2026-12-05T10:00:00Z"},
+            {
+                "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-05T10:00:10Z",
+                "model": "gemini-4-hydrogen-tiered-high",
+                "input_tokens": 100, "cache_read_tokens": 900, "output_tokens": 50,
+            },
+        ])
+        mk_sub("sub-run", "codex-worker", "Delegate Worker", "SUBAGENT_STATE_ALIVE", [
+            {"type": "PLANNER_RESPONSE", "status": "RUNNING", "created_at": "2026-12-05T10:01:00Z", "model": "gemini-4-hydrogen-tiered-medium"},
+        ])
+        mk_sub("sub-wait", "worker", "Swarm Worker (reviewer)", "SUBAGENT_STATE_ALIVE", [
+            {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-05T10:02:00Z", "model": "claude-sonnet-5-5-high"},
+        ])
+        mk_sub("sub-err", "worker", "Swarm Worker (errored)", "SUBAGENT_STATE_KILLED", [
+            {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-05T10:03:00Z", "model": "claude-sonnet-5-5-high"},
+        ])
+        mk_sub("sub-int", "self", "Stalled Helper", "SUBAGENT_STATE_ALIVE", [
+            {"type": "GENERIC", "status": "DONE", "created_at": "2026-12-05T10:04:00Z"},
+        ], stale_sec=300.0)
+        mk_sub("sub-kill", "custom-plugin:helper", "Plugin Helper", "SUBAGENT_STATE_KILLED", [
+            {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-05T10:05:00Z", "model": "gemini-4-flash"},
+        ])
+
+        summary = telemetry.read_all_events(paths=[self.telemetry_file], brain_dir=brain, limit=20)
+        self.assertEqual(summary["total_runs"], 6)
+        self.assertEqual(summary["active_runs"], 2)  # sub-run + sub-wait
+        self.assertLessEqual(summary["cache_hit_rate"], 1.0)
+        self.assertAlmostEqual(summary["cache_hit_rate"], 0.9)
+
+        by_id = {ev["event_id"]: ev for ev in summary["recent_events"]}
+        self.assertEqual((by_id["sub-done"]["pool"], by_id["sub-done"]["plugin"], by_id["sub-done"]["status"]), ("gemini", "antigravity-native", "done"))
+        self.assertEqual((by_id["sub-run"]["pool"], by_id["sub-run"]["plugin"], by_id["sub-run"]["status"]), ("gemini", "antigravity-codex-delegate", "running"))
+        self.assertEqual((by_id["sub-wait"]["pool"], by_id["sub-wait"]["plugin"], by_id["sub-wait"]["status"]), ("third_party", "swarm", "waiting"))
+        self.assertEqual((by_id["sub-err"]["pool"], by_id["sub-err"]["plugin"], by_id["sub-err"]["status"]), ("third_party", "swarm", "error"))
+        self.assertIn("429", by_id["sub-err"]["summary"])
+        self.assertEqual(by_id["sub-int"]["status"], "interrupted")
+        self.assertEqual((by_id["sub-kill"]["plugin"], by_id["sub-kill"]["status"]), ("custom-plugin", "killed"))
+
+        # Clear marker hides historical completed/errored events, keeps running/waiting active tasks
+        telemetry.clear_events([self.telemetry_file], write_marker=True)
+        after_clear = telemetry.read_all_events(paths=[self.telemetry_file], brain_dir=brain, limit=20)
+        remaining_ids = {ev["event_id"] for ev in after_clear["recent_events"]}
+        self.assertEqual(remaining_ids, {"sub-run", "sub-wait"})
+
+    def test_dashboard_html_local_timezone_and_pool_plugin_column(self) -> None:
+        html_doc = (MCP_DIR / "dashboard.html").read_text(encoding="utf-8")
+        self.assertIn("formatLocalTimestamp", html_doc)
+        self.assertIn("Pool / Plugin", html_doc)
+        self.assertIn("Auto 5s", html_doc)
+        self.assertNotIn('.replace("Z", "")', html_doc)
 
 
 if __name__ == "__main__":
