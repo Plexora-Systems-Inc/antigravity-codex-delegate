@@ -8,7 +8,7 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.2.0）**
+**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.2.2）**
 
 `antigravity-codex-delegate` 默认启用**三池独立额度协同路由**：由 **Antigravity 主控**（默认 Gemini；当 Gemini 额度触及红线时静默无损切换至内置 Claude Opus / 旗舰 3P 模型）统筹全局，结合原生 **Gemini 子代理**（`flash_lite`/`flash`/`pro`/`research`/`browser`）、**Antigravity 内置 Claude 与 GPT 模型**（通过原生 `swarm` 调度，内置 Claude 强制最低 `medium` 推理强度）以及本地 **OpenAI Codex CLI**（`codex-worker` / `codex-reviewer`）。通过 0 Token 配额体检、Worktree 隔离与 5 层共享上下文契约，实现更低限额碰撞风险与稳定工程质量。
 
@@ -31,14 +31,73 @@ User ──▶ Antigravity 主控（默认 Gemini；红区通过 swarm(action="m
 
 ---
 
-## 2. 跨平台安装方式（Linux / macOS / Windows）
+## 2. 环境准备与依赖安装（Linux / macOS / Windows）
 
-前置条件：
-1. **Python 3.10+**（纯标准库运行，无需额外 `pip` 安装依赖）
-2. **Git**（使用 `--worktree` 隔离时必需）
-3. **OpenAI Codex CLI**（如尚未安装，可执行 `npm install -g @openai/codex` 并完成登录）
+本插件**完全基于 Python 标准库，无需安装任何第三方 `pip` 依赖**。安装插件前，请先确保本地已准备好以下基础环境：
 
-提供三种安装方式，按需任选其一：
+### 2.1 所需依赖一览
+
+| 依赖项 | 版本 / 要求 | 作用说明 |
+| :--- | :--- | :--- |
+| **Google Antigravity App 与 `agy` CLI** | 桌面端已登录 + `agy` 在 `PATH` 中 | 运行宿主 IDE、原生 `swarm` / 子代理，并通过 `agy usage` / `agy models` 实现 0 Token 配额路由 |
+| **Python** | **3.10+** | 运行 `codex_runner.py`、`quota_router.py`、`telemetry.py` 与 `dashboard_server.py` MCP 看板 |
+| **Git** | **2.30+** | 使用 `--worktree` 并行写隔离及 `--base` / `--uncommitted` 范围审查时必需 |
+| **OpenAI Codex CLI** | `@openai/codex`（已登录） | 在本地执行 `codex-worker` / `codex-reviewer` 任务（支持 ChatGPT 账号或 API Key 登录） |
+
+<details>
+<summary><strong>展开查看 Linux / macOS / Windows 各平台安装与登录命令</strong></summary>
+
+#### 1. Google Antigravity 桌面端与 `agy` CLI
+- **安装与登录**：下载并安装对应系统的 **Google Antigravity Desktop App**，在客户端内登录你的 Google 账号。
+- **启用并验证 `agy` CLI**：在 Antigravity 设置或命令面板中确保 `agy` CLI 已加入 `PATH`（Linux/macOS 通常位于 `~/.local/bin/agy`），然后在终端验证：
+  ```bash
+  agy --version
+  agy usage --json
+  ```
+  *（若 `PATH` 中暂未配置 `agy`，插件仍可正常调用 Codex 与 Gemini 子代理，仅 0 Token 配额探测会优雅降级。）*
+
+#### 2. Python 3.10+
+- **Linux（Debian/Ubuntu）**：`sudo apt update && sudo apt install -y python3`
+- **macOS（Homebrew）**：`brew install python@3.12`
+- **Windows（winget）**：`winget install -e --id Python.Python.3.12` *（使用官方安装包时请勾选 `Add python.exe to PATH`）*
+- **验证**：Linux/macOS 运行 `python3 --version`；Windows 运行 `python --version` 或 `py -3 --version`。
+
+#### 3. Git
+- **Linux（Debian/Ubuntu）**：`sudo apt update && sudo apt install -y git`
+- **macOS**：`xcode-select --install`（或 `brew install git`）
+- **Windows（winget）**：`winget install -e --id Git.Git`
+- **验证**：`git --version`
+
+#### 4. OpenAI Codex CLI 安装与登录
+- **安装**（需 Node.js 18+ / `npm`）：
+  - **Linux / macOS / Windows**：
+    ```bash
+    npm install -g @openai/codex
+    ```
+  - **macOS（Homebrew 可选方式）**：`brew install --cask codex`
+- **登录 Codex**：
+  - **ChatGPT 账号登录（OAuth，推荐）**：
+    ```bash
+    codex login
+    ```
+    按终端提示在浏览器中完成授权登录。
+  - **API Key 登录（无头环境 / CI）**：
+    ```bash
+    printenv OPENAI_API_KEY | codex login --with-api-key
+    ```
+- **验证登录态与模型缓存**：
+  ```bash
+  codex login status
+  ```
+  首次使用或登录后，系统会自动生成 `~/.codex/models_cache.json`，供插件动态解析 `fast` / `standard` / `deep` 预设。
+
+</details>
+
+---
+
+## 3. 跨平台插件安装（Linux / macOS / Windows）
+
+提供三种安装方式，按需任选其一（安装脚本会在结束时自动执行 **0 Token 本地自检**，若缺少 `git`、`codex` 或 `agy` 会直接给出警告与安装提示）：
 
 ### 方式一：全平台一键远程安装（推荐，无需手动下载或 Clone）
 
@@ -108,9 +167,9 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 ---
 
-## 3. 核心机制与编排策略
+## 4. 核心机制与编排策略
 
-### 3.1 动态 Preset 模型路由（零硬编码模型名）
+### 4.1 动态 Preset 模型路由（零硬编码模型名）
 
 `codex_runner.py` 不在源码中硬编码具体 Codex 模型名，而是在运行时读取 `~/.codex/models_cache.json`（自动过滤隐藏/即将退役模型），按 `--preset` 动态解析当前可用最优模型：
 
@@ -122,19 +181,19 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 > 如审查打回或测试连续失败，主控在 `resume` 返工前会重新评估根因并动态升级 `--preset` 或 `--effort`，而非以同一低配档位盲目重试。
 
-### 3.2 扁平并行 vs. `--allow-codex-subagents`
+### 4.2 扁平并行 vs. `--allow-codex-subagents`
 
 - **默认开启扁平并行**：Gemini 主控可同时启动多个平行的 `codex-worker --worktree` 实例分别处理互不重叠的子模块；每个写者在各自独立的 Git Worktree 中工作，绝不允许两个写者并发修改同一工作目录。
 - **默认禁用 Codex 内部嵌套子代理**：`codex_runner.py` 默认强制注入 `-c features.multi_agent=false -c features.multi_agent_v2=false`，避免“Gemini 多代理 × Codex 多代理”双层嵌套引发不可控 Token 消耗。仅在面对超大规模子系统且**经过用户明确授权**后，才可显式传入 `--allow-codex-subagents` 开启 `features.multi_agent_v2=true`。
 
-### 3.3 限定范围只读审查（Scoped Review）与 2 轮收敛闸门
+### 4.3 限定范围只读审查（Scoped Review）与 2 轮收敛闸门
 
 - `codex-reviewer` 必须通过 `--base <branch>`、`--uncommitted` 或 `--prompt` 中明确列出的文件路径（及行号范围）限定审查范围，禁止对全仓进行无边界盲扫。
 - 审查结果按 `P0`–`P3` 分级并给出 `approve` / `request_changes` / `blocked` 结论：
   - 仅 **`P0` / `P1`** 问题触发强制返工（固定通过原写者的 `resume` 会话修复）；
   - 最多允许 **2 轮跨模型返工闭环**，超出后由主控依据设计契约与自动化测试结果裁决或升级交由用户决策。
 
-### 3.4 三池配额感知、Claude `medium+` 下限与主控静默热切
+### 4.4 三池配额感知、Claude `medium+` 下限与主控静默热切
 
 - **默认开启三池路由（`quota_router.py`）**：零 Token 融合 `agy usage --json`、`agy models` 与 `~/.codex/models_cache.json`：
   - **绿区**（`5h > 25%` 且 `weekly > 20%`）：Gemini、内置 Claude/GPT（via `swarm`）与 Codex CLI 按各自专长自然分工。
@@ -142,7 +201,7 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
   - **红区**（`5h <= 10%` 或 `weekly <= 10%` 且 3P 池余量 `> 15%`）：先更新 `.agents/state.md`，再调用 `swarm(action="model", model="<动态旗舰 3P>")` **保留上下文静默热切主控**并在汇报中写明。
 - **Claude 最低 `medium` 推理下限**：自动排除全部 `*-low` / `(Low)` 模型；日常 3P 任务优先使用 Sonnet `medium`/`high`，高难架构或接管主控时才动用 Opus `medium`/`high`。
 
-### 3.5 三池统一的 5 层跨代理上下文共享
+### 4.5 三池统一的 5 层跨代理上下文共享
 
 1. **精简根目录 `AGENTS.md`（<= 100 行）**：仅沉淀仓库结构、规范与构建/测试入口。
 2. **单写者热交接状态 `.agents/state.md`（<= 60 行）**：仅由主控维护当前里程碑、接口契约与已变更文件。
@@ -152,11 +211,11 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 ---
 
-## 4. 本地可视化演示与测试指南
+## 5. 本地可视化演示与测试指南
 
 可视化演示脚本 `visual_demo.py`（搭配 `sample-app/` 沙盒示例项目）**已直接内置在可安装插件包中**（`skills/antigravity-codex-delegate/scripts/visual_demo.py`），同时在仓库根目录提供 `demo/visual_demo.py` 入口。即使通过一键脚本安装、未 clone 完整仓库，也可在**零 Token 的离线 Mock 模式**或**真实调用本地 Codex CLI 的 Live 模式**下体验完整编排与互审流程。
 
-### 4.1 在 `agy` CLI 终端中运行
+### 5.1 在 `agy` CLI 终端中运行
 
 #### macOS / Linux（`python3`）
 
@@ -186,9 +245,9 @@ python demo\visual_demo.py --mock
 python demo\visual_demo.py --live
 ```
 
-### 4.2 在 Antigravity Desktop App 中实时观测与查看可视化报告
+### 5.2 在 Antigravity Desktop App 中实时观测与查看可视化报告
 
-- **内置 0 Token 实时 MCP App 看板（`Codex Delegate`）**：通过 `mcp_config.json` 与纯标准库 `plugin/mcp/dashboard_server.py` 提供。每次运行 `codex_runner.py` 会自动向本地 `~/.gemini/antigravity/codex-delegate/events.jsonl` 追加一条精简遥测记录。在 Antigravity App 中直接点击**右侧辅助窗格 `+` 菜单**或**左侧全局栏**里的 **`Codex Delegate`**（或让对话调用 `open_dashboard`），即可实时查看三池配额水位、动态分配的模型、主控热切状态与 Codex Token/缓存命中图；前端手动/自动刷新走 `app-only` 工具（`refresh_dashboard`），**全程消耗 0 LLM Token**。
+- **内置 0 Token 实时 MCP App 看板（`Codex Delegate`）**：通过 `mcp_config.json` 与纯标准库 `plugin/mcp/dashboard_server.py` 提供。同时追踪**三池全部任务**（运行中/已结束的 `codex_runner.py`、本地 Antigravity 原生子代理、`swarm` 工作线程），展示 `Pool / Plugin` 来源标签、实时状态与系统本地时区时间。在 Antigravity App 中直接点击**右侧辅助窗格 `+` 菜单**或**左侧全局栏**里的 **`Codex Delegate`**（或让对话调用 `open_dashboard`），前端每 5 秒自动轮询刷新，**全程消耗 0 LLM Token**。
 - **静态 HTML 与 Markdown / Mermaid 报告（`visual_demo.py`）**：`visual_demo.py` 还可导出独立的 **HTML 交互式仪表板** 与适合作为 **Antigravity Artifact** 展示的 **Markdown + Mermaid 报告**：
 
 ```bash
@@ -213,7 +272,7 @@ python demo\visual_demo.py --mock `
 
 ---
 
-## 5. CI/CD 自动化工作流
+## 6. CI/CD 自动化工作流
 
 本仓库在 `.github/workflows/` 下配置了两套 GitHub Actions 工作流：
 
@@ -232,6 +291,6 @@ python demo\visual_demo.py --mock `
 
 ---
 
-## 6. 许可证
+## 7. 许可证
 
 本项目基于 [Apache License 2.0](LICENSE)（`Apache-2.0`）开源。更多插件内部命令参数与任务包模板说明，请参阅 [plugin/README.md](plugin/README.md)。

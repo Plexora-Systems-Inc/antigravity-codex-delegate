@@ -20,7 +20,7 @@ import quota_router  # noqa: E402
 import telemetry  # noqa: E402
 
 SERVER_NAME = "antigravity-codex-delegate-dashboard"
-SERVER_VERSION = "0.2.1"
+SERVER_VERSION = "0.2.2"
 APP_URI = "ui://delegate/dashboard.html"
 APP_MIME = "text/html;profile=mcp-app"
 DEFAULT_CACHE_TTL_SEC = 20.0
@@ -108,12 +108,25 @@ class DashboardState:
         data_dir: Path | str | None = None,
         html_path: Path | str | None = None,
         cache_ttl: float = DEFAULT_CACHE_TTL_SEC,
+        brain_dir: Path | str | None = None,
     ) -> None:
         self.data_dir = Path(data_dir).expanduser() if data_dir else None
         self.html_path = Path(html_path).expanduser() if html_path else (Path(__file__).resolve().parent / "dashboard.html")
         self.cache_ttl = cache_ttl
+        self.brain_dir = Path(brain_dir).expanduser() if brain_dir else None
         self._cached_probe: dict[str, Any] | None = None
         self._cached_at = 0.0
+
+    def resolve_brain_dir(self) -> tuple[bool, Path | None]:
+        if self.brain_dir is not None:
+            return True, self.brain_dir
+        env_brain = os.environ.get("ACD_BRAIN_DIR")
+        if env_brain is not None:
+            stripped = env_brain.strip()
+            if not stripped or stripped.lower() == "none":
+                return False, None
+            return True, Path(stripped).expanduser()
+        return True, telemetry.default_brain_dir()
 
     def telemetry_paths(self) -> list[Path]:
         override = os.environ.get("ACD_TELEMETRY_FILE", "").strip()
@@ -180,7 +193,13 @@ class DashboardState:
 
     def snapshot(self, force: bool = False) -> dict[str, Any]:
         env_probe = self._probe_env(force=force)
-        events_summary = telemetry.read_events(paths=self.telemetry_paths(), limit=50)
+        include_brain, brain_path = self.resolve_brain_dir()
+        events_summary = telemetry.read_all_events(
+            paths=self.telemetry_paths(),
+            brain_dir=brain_path,
+            limit=50,
+            include_brain=include_brain,
+        )
         qplan = env_probe["quota_plan"]
         pools = qplan.get("pools", {})
         gem = pools.get("gemini", {})
@@ -197,7 +216,8 @@ class DashboardState:
             f"Gemini {qplan.get('gemini_zone', 'unknown').upper()} (5h={g5}, wk={gw}) | "
             f"3P Claude/GPT (5h={t5}, wk={tw}, Claude>={qplan.get('claude_min_effort', 'medium')}) | "
             f"Coordinator={qplan.get('recommended_coordinator_model', 'gemini')} | "
-            f"Recorded runs={events_summary['total_runs']}, tokens={events_summary['total_tokens']:,}, cache={cache_str}"
+            f"Active={events_summary.get('active_runs', 0)}, Runs={events_summary['total_runs']}, "
+            f"tokens={events_summary['total_tokens']:,}, cache={cache_str}"
         )
 
         payload = {
@@ -284,7 +304,7 @@ def handle_request(req: dict[str, Any], state: DashboardState) -> dict[str, Any]
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         if tool_name == "open_dashboard":
             if arguments.get("action") == "clear":
-                telemetry.clear_events(state.telemetry_paths())
+                telemetry.clear_events(state.telemetry_paths(), write_marker=True)
                 return ok(state.snapshot(force=False))
             force = bool(arguments.get("force", False))
             return ok(state.snapshot(force=force))
@@ -292,7 +312,7 @@ def handle_request(req: dict[str, Any], state: DashboardState) -> dict[str, Any]
             force = bool(arguments.get("force", False))
             return ok(state.snapshot(force=force))
         if tool_name == "clear_telemetry":
-            telemetry.clear_events(state.telemetry_paths())
+            telemetry.clear_events(state.telemetry_paths(), write_marker=True)
             return ok(state.snapshot(force=False))
         return ok({
             "content": [{"type": "text", "text": f"Unknown tool: {tool_name}"}],
