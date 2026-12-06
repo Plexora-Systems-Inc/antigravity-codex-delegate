@@ -31,14 +31,73 @@ Core responsibilities:
 
 ---
 
-## 2. Cross-Platform Installation (Linux / macOS / Windows)
+## 2. Prerequisites & Cross-Platform Setup (Linux / macOS / Windows)
 
-Prerequisites:
-1. **Python 3.10+** (standard library only; no third-party `pip` packages required)
-2. **Git** (required when using `--worktree` isolation)
-3. **OpenAI Codex CLI** (if not installed yet, run `npm install -g @openai/codex` and sign in)
+This plugin uses **zero third-party `pip` packages** (pure Python standard library). Before installing, make sure the required tools below are set up for your OS:
 
-Choose any of the three installation methods below:
+### 2.1 Required & Recommended Environment
+
+| Dependency | Requirement | Why It's Needed |
+| :--- | :--- | :--- |
+| **Google Antigravity App & `agy` CLI** | Desktop App + `agy` in `PATH` | Runs the host IDE, native `swarm` / subagents, and `agy usage` / `agy models` for 0-token quota routing |
+| **Python** | **3.10+** | Runs `codex_runner.py`, `quota_router.py`, `telemetry.py`, and the `dashboard_server.py` MCP App |
+| **Git** | **2.30+** | Required for `--worktree` parallel write isolation and `--base` / `--uncommitted` scoped reviews |
+| **OpenAI Codex CLI** | `@openai/codex` (logged in) | Executes `codex-worker` / `codex-reviewer` tasks locally using your ChatGPT or OpenAI API account |
+
+<details>
+<summary><strong>Step-by-step installation &amp; login commands for Linux, macOS, and Windows</strong></summary>
+
+#### 1. Google Antigravity Desktop App & `agy` CLI
+- **Install**: Download and install the **Google Antigravity Desktop App** for Linux, macOS, or Windows, then sign in with your Google account inside the app.
+- **Enable & verify `agy` CLI**: Open Antigravity's command palette / settings to ensure the `agy` CLI is installed in `PATH` (typically `~/.local/bin/agy` on Linux/macOS), then verify in a terminal:
+  ```bash
+  agy --version
+  agy usage --json
+  ```
+  *(If `agy` is missing from `PATH`, the plugin still runs Codex and Gemini subagents, but 0-token quota probing degrades gracefully.)*
+
+#### 2. Python 3.10+
+- **Linux (Debian/Ubuntu)**: `sudo apt update && sudo apt install -y python3`
+- **macOS (Homebrew)**: `brew install python@3.12`
+- **Windows (winget)**: `winget install -e --id Python.Python.3.12` *(check "Add python.exe to PATH" if using the official installer)*
+- **Verify**: `python3 --version` (Linux/macOS) or `python --version` / `py -3 --version` (Windows).
+
+#### 3. Git
+- **Linux (Debian/Ubuntu)**: `sudo apt update && sudo apt install -y git`
+- **macOS**: `xcode-select --install` (or `brew install git`)
+- **Windows (winget)**: `winget install -e --id Git.Git`
+- **Verify**: `git --version`
+
+#### 4. OpenAI Codex CLI & Sign-In
+- **Install** (requires Node.js 18+ / `npm`):
+  - **Linux / macOS / Windows**:
+    ```bash
+    npm install -g @openai/codex
+    ```
+  - **macOS (Homebrew alternative)**: `brew install --cask codex`
+- **Sign in to Codex**:
+  - **ChatGPT account (OAuth, recommended)**:
+    ```bash
+    codex login
+    ```
+    Follow the browser prompt to authenticate.
+  - **API key (headless / CI)**:
+    ```bash
+    printenv OPENAI_API_KEY | codex login --with-api-key
+    ```
+- **Verify login & model cache**:
+  ```bash
+  codex login status
+  ```
+  Running `codex` once (or `codex_runner.py doctor --json` after installing the plugin) populates `~/.codex/models_cache.json` for dynamic preset resolution.
+
+</details>
+
+---
+
+## 3. Plugin Installation (Linux / macOS / Windows)
+
+Choose any of the three installation methods below (the installer automatically runs a **0-token health check** at the end to warn if `git`, `codex`, or `agy` is missing):
 
 ### Option 1: One-Line Remote Install (Recommended — No Clone Needed)
 
@@ -108,9 +167,9 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 ---
 
-## 3. Core Mechanisms & Orchestration Policy
+## 4. Core Mechanisms & Orchestration Policy
 
-### 3.1 Dynamic Preset Model Routing (Zero Hardcoded Model Slugs)
+### 4.1 Dynamic Preset Model Routing (Zero Hardcoded Model Slugs)
 
 `codex_runner.py` never hardcodes concrete Codex model slugs in source code. Instead, it reads `~/.codex/models_cache.json` at runtime (filtering out hidden or deprecated models) and resolves `--preset` to the best currently available model:
 
@@ -122,19 +181,19 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 > If a review rejects changes or tests fail repeatedly, the orchestrator re-evaluates the root cause and dynamically escalates `--preset` or `--effort` before calling `resume`, rather than retrying blindly at the same tier.
 
-### 3.2 Flat Parallelism vs. `--allow-codex-subagents`
+### 4.2 Flat Parallelism vs. `--allow-codex-subagents`
 
 - **Flat parallelism enabled by default**: The Gemini orchestrator can launch multiple sibling `codex-worker --worktree` instances in parallel for independent modules. Each writer works in its own isolated Git worktree; two writers never edit the same working tree concurrently.
 - **Codex internal nested subagents disabled by default**: `codex_runner.py` injects `-c features.multi_agent=false -c features.multi_agent_v2=false` by default to prevent multiplicative "Gemini multi-agent × Codex multi-agent" token blowups. Only for extraordinarily complex subsystems—and **with explicit user approval**—may `--allow-codex-subagents` be passed to enable `features.multi_agent_v2=true`.
 
-### 3.3 Scoped Read-Only Review & 2-Round Convergence Gate
+### 4.3 Scoped Read-Only Review & 2-Round Convergence Gate
 
 - `codex-reviewer` must scope every review via `--base <branch>`, `--uncommitted`, or explicit file paths (and line ranges) in `--prompt`—never unbounded whole-repo scans.
 - Findings are severity-ranked `P0`–`P3` with an `approve` / `request_changes` / `blocked` verdict:
   - Only **`P0` / `P1`** findings trigger mandatory rework (fixed via the original writer's `resume` session);
   - At most **2 cross-model rework rounds** are allowed before the orchestrator resolves against the design contract/tests or escalates to the user.
 
-### 3.4 3-Pool Quota Sensing, `medium+` Claude Floor & Silent Coordinator Failover
+### 4.4 3-Pool Quota Sensing, `medium+` Claude Floor & Silent Coordinator Failover
 
 - **Default-on 3-pool routing (`quota_router.py`)**: Combines `agy usage --json` and `agy models` (0 API tokens) with `~/.codex/models_cache.json`.
   - **Green** (`5h > 25%`, `weekly > 20%`): Balanced delegation across Gemini, built-in Claude/GPT (via `swarm`), and local Codex CLI.
@@ -142,7 +201,7 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
   - **Red** (`5h <= 10%` or `weekly <= 10%`, with 3P headroom `> 15%`): Syncs `.agents/state.md` and silently fails the Coordinator over via `swarm(action="model", model="<resolved-top-3p>")`, reporting the switch afterward.
 - **Claude `medium+` minimum effort**: All `*-low` / `(Low)` built-in Claude models are filtered out automatically; routine 3P tasks use Sonnet `medium`/`high` while reserving Opus `medium`/`high` for complex architecture or failover.
 
-### 3.5 5-Layer Cross-Agent Context Sharing (Unified Across All 3 Pools)
+### 4.5 5-Layer Cross-Agent Context Sharing (Unified Across All 3 Pools)
 
 1. **Lean Root `AGENTS.md` (≤ 100 lines)**: Repository layout, conventions, and build/test commands only.
 2. **Single-Writer Hot Handoff `.agents/state.md` (≤ 60 lines)**: Maintained solely by the orchestrator with current milestones, interface contracts, and modified files.
@@ -152,11 +211,11 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 
 ---
 
-## 4. Local Visual Demo & Testing Guide
+## 5. Local Visual Demo & Testing Guide
 
 The self-contained visual demo (`visual_demo.py` + `sample-app/`) is **packaged directly inside the installed plugin** (`skills/antigravity-codex-delegate/scripts/visual_demo.py`) and is also exposed at the repository root via `demo/visual_demo.py`, letting you test in **zero-token `--mock` mode** or **end-to-end `--live` mode** even after a one-line remote install without cloning the repo.
 
-### 4.1 Run in `agy` CLI
+### 5.1 Run in `agy` CLI
 
 #### macOS / Linux (`python3`)
 
@@ -186,9 +245,9 @@ python demo\visual_demo.py --mock
 python demo\visual_demo.py --live
 ```
 
-### 4.2 Live Telemetry & Visual Reports in Antigravity Desktop App
+### 5.2 Live Telemetry & Visual Reports in Antigravity Desktop App
 
-- **Built-in 0-Token Live MCP App Dashboard (`Codex Delegate`)**: Included via `mcp_config.json` + zero-dependency `plugin/mcp/dashboard_server.py`. Every `codex_runner.py` run automatically appends a compact record to local `~/.gemini/antigravity/codex-delegate/events.jsonl`. Open **Codex Delegate** directly from the Antigravity App side pane **`+` menu** or **left sidebar** (or ask the agent to run `open_dashboard`) to monitor 3-pool quotas, dynamically assigned models, Coordinator failover status, and token/cache-hit charts — refreshes call an `app-only` tool (`refresh_dashboard`) that consumes **0 LLM tokens**.
+- **Built-in 0-Token Live MCP App Dashboard (`Codex Delegate`)**: Included via `mcp_config.json` + zero-dependency `plugin/mcp/dashboard_server.py`. Tracks live running, waiting, completed, interrupted, and errored tasks across **all 3 pools** (active/finished `codex_runner.py` runs + local Antigravity native subagents + `swarm` workers) with `Pool / Plugin` badges and local system timezone formatting. Open **Codex Delegate** directly from the Antigravity App side pane **`+` menu** or **left sidebar** (or ask the agent to run `open_dashboard`) — auto-refreshes every 5s using **0 LLM tokens**.
 - **Static HTML & Markdown / Mermaid Artifacts (`visual_demo.py`)**: `visual_demo.py` also exports a self-contained **interactive HTML dashboard** and a **Markdown + Mermaid report** suitable for Antigravity Artifacts:
 
 ```bash
@@ -211,7 +270,7 @@ python demo\visual_demo.py --mock `
 
 ---
 
-## 5. CI/CD Workflows
+## 6. CI/CD Workflows
 
 Two GitHub Actions workflows are configured under `.github/workflows/`:
 
@@ -230,6 +289,6 @@ Two GitHub Actions workflows are configured under `.github/workflows/`:
 
 ---
 
-## 6. License
+## 7. License
 
 Released under the [Apache License 2.0](LICENSE) (`Apache-2.0`). For detailed runner flags and task templates inside the plugin bundle, see [plugin/README.md](plugin/README.md).
