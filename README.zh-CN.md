@@ -8,7 +8,7 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.2.0）**
+**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.2.2）**
 
 `antigravity-codex-delegate` 默认启用**三池独立额度协同路由**：由 **Antigravity 主控**（默认 Gemini；当 Gemini 额度触及红线时静默无损切换至内置 Claude Opus / 旗舰 3P 模型）统筹全局，结合原生 **Gemini 子代理**（`flash_lite`/`flash`/`pro`/`research`/`browser`）、**Antigravity 内置 Claude 与 GPT 模型**（通过原生 `swarm` 调度，内置 Claude 强制最低 `medium` 推理强度）以及本地 **OpenAI Codex CLI**（`codex-worker` / `codex-reviewer`）。通过 0 Token 配额体检、Worktree 隔离与 5 层共享上下文契约，实现更低限额碰撞风险与稳定工程质量。
 

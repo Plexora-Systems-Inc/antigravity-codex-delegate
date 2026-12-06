@@ -1,4 +1,4 @@
-# antigravity-codex-delegate (v0.2.1)
+# antigravity-codex-delegate (v0.2.2)
 
 **English** | [简体中文](README.zh-CN.md)
 

@@ -107,7 +107,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   <section class="header">
     <div class="title-row">
       <h1>Codex Delegate</h1>
-      <span id="badge-version" class="pill">v0.2.1</span>
+      <span id="badge-version" class="pill">v0.2.2</span>
       <span class="pill ok">0 LLM tokens refresh</span>
       <span id="badge-zone" class="pill">Gemini: --</span>
       <span id="badge-coord" class="pill">Coordinator: --</span>
@@ -291,7 +291,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     const presets = codex.presets || {};
     const telem = data.telemetry || {};
 
-    document.getElementById("badge-version").textContent = "v" + (data.version || "0.2.1");
+    document.getElementById("badge-version").textContent = "v" + (data.version || "0.2.2");
 
     const zone = String(qplan.gemini_zone || "unknown");
     const zoneBadge = document.getElementById("badge-zone");
@@ -476,7 +476,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 
   sendRequest("ui/initialize", {
     protocolVersion: PROTOCOL_VERSION,
-    appInfo: { name: "Codex Delegate Dashboard", version: "0.2.1" },
+    appInfo: { name: "Codex Delegate Dashboard", version: "0.2.2" },
     appCapabilities: {},
   }).then((res) => {
     initialized = true;

@@ -20,7 +20,7 @@ import quota_router  # noqa: E402
 import telemetry  # noqa: E402
 
 SERVER_NAME = "antigravity-codex-delegate-dashboard"
-SERVER_VERSION = "0.2.1"
+SERVER_VERSION = "0.2.2"
 APP_URI = "ui://delegate/dashboard.html"
 APP_MIME = "text/html;profile=mcp-app"
 DEFAULT_CACHE_TTL_SEC = 20.0
