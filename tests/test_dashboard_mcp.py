@@ -358,11 +358,11 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
         self.assertEqual(by_id["sub-int"]["status"], "interrupted")
         self.assertEqual((by_id["sub-kill"]["plugin"], by_id["sub-kill"]["status"]), ("custom-plugin", "killed"))
 
-        # Clear marker hides historical completed/errored events, keeps running/waiting active tasks
+        # Clear marker hides historical completed/errored/idle-waiting events, keeps actively running tasks
         telemetry.clear_events([self.telemetry_file], write_marker=True)
         after_clear = telemetry.read_all_events(paths=[self.telemetry_file], brain_dir=brain, limit=20)
         remaining_ids = {ev["event_id"] for ev in after_clear["recent_events"]}
-        self.assertEqual(remaining_ids, {"sub-run", "sub-wait"})
+        self.assertEqual(remaining_ids, {"sub-run"})
 
     def test_dashboard_html_local_timezone_and_pool_plugin_column(self) -> None:
         html_doc = (MCP_DIR / "dashboard.html").read_text(encoding="utf-8")

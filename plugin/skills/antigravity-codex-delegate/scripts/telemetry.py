@@ -653,7 +653,7 @@ def scan_antigravity_subagents(
             updated_epoch = _parse_iso_epoch(t_info["updated_at"]) or t_info["mtime"] or sub_mtime
             updated_iso = t_info["updated_at"] or _ts_from_epoch(updated_epoch)
 
-            if cleared_epoch is not None and status not in ACTIVE_STATUSES:
+            if cleared_epoch is not None and status != "running":
                 if updated_epoch <= cleared_epoch:
                     continue
 
