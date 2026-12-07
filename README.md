@@ -8,7 +8,7 @@
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-**Hybrid 3-Pool Orchestration Plugin (Gemini × Built-in Claude/GPT × Codex CLI) for Google Antigravity (v0.2.2)**
+**Hybrid 3-Pool Orchestration Plugin (Gemini × Built-in Claude/GPT × Codex CLI) for Google Antigravity (v0.2.3)**
 
 `antigravity-codex-delegate` puts **Antigravity** in the role of Lead Architect and Orchestrator, dynamically routing work across **three independent quota pools** by default: **Antigravity Gemini subagents** (`flash_lite`/`flash`/`pro`/`research`/`browser`), **Antigravity built-in Claude & GPT models** (via native `swarm`, enforcing a `medium+` floor for Claude and silent Coordinator failover if Gemini hits quota limits), and local **OpenAI Codex CLI** (`codex-worker`/`codex-reviewer` with `--worktree` isolation and scoped reviews). All pools share one lean 5-layer context contract.
 

@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.2.3] - 2026-12-06
+
+### Fixed
+- **Clear History & Reopen State Consistency**: Fixed `dashboard.html` skipping initial live fetch when the host replays a cached `ui/notifications/tool-result` on reopen, queued user-triggered `Clear History` / `Refresh` clicks during in-flight 5s auto-refresh polls so clicks are never silently dropped, and narrowed `cleared_at.txt` exemptions in `telemetry.py` so idle `waiting` Swarm workers from before clear are hidden until revived.
+
+## [0.2.2] - 2026-12-05
+
+### Added
+- **0-Token Live Multi-Pool Subagent Tracking (`telemetry.py`, `codex_runner.py`, `dashboard_server.py`)**: Added live active-run markers for `codex_runner.py` (`active/<run_id>.json` with PID liveness and partial token reads) and 0-token scanning of local Antigravity brain metadata (`subagents/*.json`, `swarm/members.json`, and subagent `transcript.jsonl`) to display `running`, `waiting`, `done`, `error`, `interrupted`, and `killed` statuses across all 3 pools (`codex`, `gemini`, `third_party`) with normalized cache hit rates.
+- **Dashboard `Pool / Plugin`, Live Polling & Local Timezone (`dashboard.html`)**: Added `Pool / Plugin` caller badges (`antigravity-codex-delegate`, `swarm`, `antigravity-native`, custom plugins), pulsing `RUNNING` status pills, `Active` count badge, system local timezone formatting (`formatLocalTimestamp`), and 5-second 0-token auto-refresh.
+- **Cross-Platform Prerequisites & Login Guide (`README.md`, `README.zh-CN.md`)**: Added Linux/macOS/Windows setup and verification steps for Google Antigravity App/`agy` CLI, Python 3.10+, Git, and OpenAI Codex CLI (`codex login`).
+
+## [0.2.1] - 2026-12-05
+
+### Fixed
+- **MCP App Tool Routing (`dashboard.html`, `dashboard_server.py`)**: Routed dashboard refresh and clear actions through the registered `open_dashboard` tool (`force` / `action="clear"`) for reliable Antigravity MCP App execution.
+- **Version & Copy Consistency**: Aligned plugin version metadata and standardized English copy in plugin documentation and UI labels.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added
