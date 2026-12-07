@@ -107,7 +107,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   <section class="header">
     <div class="title-row">
       <h1>Codex Delegate</h1>
-      <span id="badge-version" class="pill">v0.2.2</span>
+      <span id="badge-version" class="pill">v0.2.3</span>
       <span class="pill ok">0 LLM tokens refresh</span>
       <span id="badge-zone" class="pill">Gemini: --</span>
       <span id="badge-coord" class="pill">Coordinator: --</span>
@@ -154,8 +154,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   let nextRpcId = 1;
   const pending = new Map();
   let initialized = false;
-  let hasSnapshot = false;
   let inFlight = false;
+  let queuedCall = null;
 
   function applyTheme(ctx) {
     if (!ctx || typeof ctx !== "object") return;
@@ -280,7 +280,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 
   function renderSnapshot(data) {
     if (!data || typeof data !== "object") return;
-    hasSnapshot = true;
 
     const qplan = data.quota_plan || {};
     const pools = qplan.pools || {};
@@ -291,7 +290,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     const presets = codex.presets || {};
     const telem = data.telemetry || {};
 
-    document.getElementById("badge-version").textContent = "v" + (data.version || "0.2.2");
+    document.getElementById("badge-version").textContent = "v" + (data.version || "0.2.3");
 
     const zone = String(qplan.gemini_zone || "unknown");
     const zoneBadge = document.getElementById("badge-zone");
@@ -418,11 +417,17 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     }
   }
 
-  async function callAppTool(name, args) {
-    if (!initialized || inFlight) return;
+  async function callAppTool(name, args, userTriggered) {
+    if (!initialized) return;
+    if (inFlight) {
+      if (userTriggered) queuedCall = { name, args: args || {} };
+      return;
+    }
     inFlight = true;
-    const btn = document.getElementById("btn-refresh");
-    btn.disabled = true;
+    const btnRefresh = document.getElementById("btn-refresh");
+    const btnClear = document.getElementById("btn-clear");
+    btnRefresh.disabled = true;
+    btnClear.disabled = true;
     try {
       const res = await sendRequest("tools/call", { name, arguments: args || {} });
       if (res && res.structuredContent) {
@@ -432,7 +437,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
       document.getElementById("updated-at").textContent = "Refresh note: " + err.message;
     } finally {
       inFlight = false;
-      btn.disabled = false;
+      btnRefresh.disabled = false;
+      btnClear.disabled = false;
+      if (queuedCall) {
+        const next = queuedCall;
+        queuedCall = null;
+        callAppTool(next.name, next.args, true);
+      }
     }
   }
 
@@ -465,26 +476,24 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     }
   });
 
-  document.getElementById("btn-refresh").addEventListener("click", () => callAppTool("open_dashboard", { force: true }));
-  document.getElementById("btn-clear").addEventListener("click", () => callAppTool("open_dashboard", { action: "clear" }));
+  document.getElementById("btn-refresh").addEventListener("click", () => callAppTool("open_dashboard", { force: true }, true));
+  document.getElementById("btn-clear").addEventListener("click", () => callAppTool("open_dashboard", { action: "clear" }, true));
 
   setInterval(() => {
     if (document.getElementById("auto-refresh").checked && document.visibilityState !== "hidden") {
-      callAppTool("open_dashboard", { force: false });
+      callAppTool("open_dashboard", { force: false }, false);
     }
   }, 5000);
 
   sendRequest("ui/initialize", {
     protocolVersion: PROTOCOL_VERSION,
-    appInfo: { name: "Codex Delegate Dashboard", version: "0.2.2" },
+    appInfo: { name: "Codex Delegate Dashboard", version: "0.2.3" },
     appCapabilities: {},
   }).then((res) => {
     initialized = true;
     applyTheme(res && res.hostContext);
     sendRaw({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
-    setTimeout(() => {
-      if (!hasSnapshot) callAppTool("open_dashboard", { force: false });
-    }, 180);
+    callAppTool("open_dashboard", { force: false }, false);
   }).catch((err) => {
     document.getElementById("updated-at").textContent = "Host handshake pending (" + err.message + ")";
   });
