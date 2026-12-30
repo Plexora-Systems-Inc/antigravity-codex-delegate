@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- **General-Domain 3-Pool Structured Deliberation & Debate Engine**: Extends multi-agent critique beyond code review to high-stakes decisions including **investing**, **psychology & behavioral analysis**, **engineering architecture**, and **general strategy**.
+- **Strict Debate Schema, Personas & Templates (`resources/`)**: Added closed Draft-07 `debate.schema.json`, `debate-personas.md` (Round 0 Shared Fact Pack checklist + 4 domain persona packs), `debate-round1-blind.md` (blind independent drafts), and `debate-cross-exam.md` (delta cross-exam & falsifiable challenges).
+- **0-Token Debate Ledger CLI (`scripts/debate_ledger.py`)**: Pure-stdlib ledger supporting `init`, `add-fact`, `record` (schema-validated + optional `--log-telemetry`), `status` (Evidence Gate `trigger_evidence_gate`, `escalate_value_tradeoff`, `converged_ready_for_synthesis`, `continue_rebuttal_round`, `max_rounds_reached_arbitrate`), `delta`, and `render` (4-layer convergence synthesis scaffold).
+- **Neutral Read-Only `deliberate` Mode & `codex-debater` Agent**: Added `DELIBERATE_HEADER` and `codex_runner.py deliberate` (`-s read-only`, default `debate.schema.json` when `--structured`) plus optional `--round`/`--persona` on `deliberate`, `resume`, and `fork`; added read-only `plugin/agents/codex-debater.md`.
+- **Telemetry & Dashboard Debate Badges (`telemetry.py`, `dashboard_server.py`, `dashboard.html`)**: Recognizes `codex-debater`, extracts `debate` metadata (`persona`, `confidence`, `blocking_challenges`, `convergence_vote`), labels runs as `deliberate-r<N>`, and renders compact debate badges in the live dashboard.
+- **Policy & Packaging Updates**: Extended `scripts/check_release.py` to enforce `debate.schema.json` closed-object checks and read-only tools for `codex-debater.md`, and added `debate_ledger.py` executable permissions in `scripts/install.sh` and `.github/workflows/release.yml`.
+
 ## [0.2.3] - 2026-12-06
 
 ### Fixed

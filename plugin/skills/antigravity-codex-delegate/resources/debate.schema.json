@@ -1,0 +1,200 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Structured Deliberation & Debate Turn",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "domain",
+    "round",
+    "persona",
+    "stance",
+    "confidence",
+    "uncertainty_drivers",
+    "key_assumptions",
+    "evidence_refs",
+    "challenges",
+    "concessions",
+    "conditional_plan",
+    "convergence_vote",
+    "summary"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "enum": [
+        "investing",
+        "psychology-behavioral",
+        "engineering",
+        "general-strategy",
+        "other"
+      ]
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "persona": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "uncertainty_drivers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "key_assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "statement",
+          "fragility",
+          "evidence_type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fragility": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "evidence_type": {
+            "type": "string",
+            "enum": [
+              "verified_fact",
+              "estimate",
+              "value_judgment",
+              "hypothesis"
+            ]
+          }
+        }
+      }
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "challenges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_agent",
+          "target_id",
+          "challenge_type",
+          "severity",
+          "critique",
+          "counterexample",
+          "falsification_signal"
+        ],
+        "properties": {
+          "target_agent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "challenge_type": {
+            "type": "string",
+            "enum": [
+              "factual",
+              "logical",
+              "bias",
+              "risk",
+              "feasibility"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "major",
+              "minor"
+            ]
+          },
+          "critique": {
+            "type": "string",
+            "minLength": 1
+          },
+          "counterexample": {
+            "type": "string"
+          },
+          "falsification_signal": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "concessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accepted_id",
+          "from_agent",
+          "why_convinced"
+        ],
+        "properties": {
+          "accepted_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from_agent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "why_convinced": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "conditional_plan": {
+      "type": "string",
+      "minLength": 1
+    },
+    "convergence_vote": {
+      "type": "string",
+      "enum": [
+        "converged",
+        "needs_rebuttal",
+        "needs_evidence",
+        "value_tradeoff_for_user"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

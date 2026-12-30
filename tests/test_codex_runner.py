@@ -793,6 +793,79 @@ class WorktreeTests(RunnerTestCase):
             self.assertTrue(json.loads(stdout)["removed"])
             self.assertFalse(wt_path.exists())
 
+    def test_deliberate_and_resume_read_only_round_persona(self) -> None:
+        calls: list[list[str]] = []
+
+        sample_turn = {
+            "domain": "investing",
+            "round": 1,
+            "persona": "short_seller_risk",
+            "stance": "Wait for gross margin confirmation before adding size.",
+            "confidence": 0.62,
+            "uncertainty_drivers": ["Q4 guidance not yet verified"],
+            "key_assumptions": [
+                {
+                    "id": "A1",
+                    "statement": "Valuation assumes 20% FCF growth",
+                    "fragility": "high",
+                    "evidence_type": "estimate",
+                }
+            ],
+            "evidence_refs": ["F1"],
+            "challenges": [],
+            "concessions": [],
+            "conditional_plan": "Pause additions unless FCF margin holds >= 18%.",
+            "convergence_vote": "needs_rebuttal",
+            "summary": "Bearish until margin floor is verified.",
+        }
+
+        real_run = subprocess.run
+
+        def fake_codex(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+            if argv[0] == "git":
+                return real_run(argv, **kwargs)
+            calls.append(argv)
+            kwargs["stdout"].write(b'{"type":"thread.started","thread_id":"debate-sess-1"}\n')
+            kwargs["stdout"].write(b'{"type":"turn.completed","usage":{"input_tokens":50,"output_tokens":20}}\n')
+            out_data = dict(sample_turn)
+            if "resume" in argv:
+                out_data["round"] = 2
+                out_data["convergence_vote"] = "converged"
+            Path(argv[argv.index("-o") + 1]).write_text(json.dumps(out_data), encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0)
+
+        codex_bin = self.root / "codex"
+        with patch.object(runner, "resolve_codex_bin", return_value=str(codex_bin)), \
+             patch.object(runner.subprocess, "run", side_effect=fake_codex):
+            code, stdout, stderr = self.invoke(
+                "deliberate", "--workspace", self.workspace, "--out", self.out,
+                "--prompt", "Round 1 blind draft", "--round", "1",
+                "--persona", "short_seller_risk", "--structured", "--json-result",
+            )
+            self.assertEqual((code, stderr), (0, ""))
+            payload = json.loads(stdout)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["debate_round"], 1)
+            self.assertEqual(payload["persona"], "short_seller_risk")
+            self.assertIn("-s", calls[0])
+            self.assertIn("read-only", calls[0])
+            self.assertIn(runner.DELIBERATE_HEADER, calls[0])
+            self.assertIn("debate.schema.json", calls[0][calls[0].index("--output-schema") + 1])
+
+            code2, stdout2, stderr2 = self.invoke(
+                "resume", "--workspace", self.workspace, "--out", self.out,
+                "--read-only", "--prompt", "Round 2 delta",
+                "--round", "2", "--persona", "short_seller_risk",
+                "--schema", str(Path(runner.__file__).resolve().parent.parent / "resources" / "debate.schema.json"),
+                "--structured", "--json-result",
+            )
+            self.assertEqual((code2, stderr2), (0, ""))
+            payload2 = json.loads(stdout2)
+            self.assertTrue(payload2["ok"])
+            self.assertEqual(payload2["debate_round"], 2)
+            self.assertEqual(payload2["persona"], "short_seller_risk")
+            self.assertIn("read-only", calls[1])
+
 
 if __name__ == "__main__":
     unittest.main()

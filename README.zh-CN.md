@@ -8,7 +8,7 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.2.3）**
+**面向 Google Antigravity 的三池混合多模型编排插件（Gemini × 内置 Claude/GPT × 本地 Codex CLI，v0.3.0）**
 
 `antigravity-codex-delegate` 默认启用**三池独立额度协同路由**：由 **Antigravity 主控**（默认 Gemini；当 Gemini 额度触及红线时静默无损切换至内置 Claude Opus / 旗舰 3P 模型）统筹全局，结合原生 **Gemini 子代理**（`flash_lite`/`flash`/`pro`/`research`/`browser`）、**Antigravity 内置 Claude 与 GPT 模型**（通过原生 `swarm` 调度，内置 Claude 强制最低 `medium` 推理强度）以及本地 **OpenAI Codex CLI**（`codex-worker` / `codex-reviewer`）。通过 0 Token 配额体检、Worktree 隔离与 5 层共享上下文契约，实现更低限额碰撞风险与稳定工程质量。
 
@@ -208,6 +208,14 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 3. **限定范围任务包（Scoped Task Packets）**：明确目标文件列表与验收命令，避免子代理全仓漫游读盘。
 4. **固定会话复用（Warm Prefix Cache）**：Codex 侧通过 `resume`、Gemini 侧通过 `send_message` 延续既有会话。
 5. **仅返回结构化摘要（Summary-only Returns）**：完整 JSONL 事件流与冗长日志留在临时文件中，仅向主控回传 Schema JSON 与关键摘要。
+
+### 4.6 广义高风险决策三池结构化辩论引擎（Council / Debate Mode）
+
+除代码审查外，插件现已内置面向**投资决策、心理行为分析、工程架构及通用战略**的**只读多轮辩论与质询引擎**：
+- **Round 0（共享事实包）**：由 Gemini 提前联网/查证并写入 `debate_ledger.py add-fact`，避免 Codex 等离线模型基于过期信息空谈。
+- **Round 1（盲写初稿）**：按领域对立人设包（`debate-personas.md`）三池并行独立产出初稿，全部录入账本前互不可见，防止锚定从众。
+- **Round 2–3（Delta 质询与证据闸门）**：仅向热会话（`codex-debater` / `resume --read-only`、`swarm`、Gemini）发送 `debate_ledger.py delta` 增量摘要。遇 `blocking` `factual` 质询或 `needs_evidence` 投票立即暂停口头辩论补查事实（`trigger_evidence_gate`）；纯价值观冲突直接上报用户权衡（`value_tradeoff_for_user`）。
+- **四层收敛输出（`debate_ledger.py render`）**：（1）共识行动与护栏，（2）条件决策树与止损/证伪触发器，（3）认知偏差与盲点审计，（4）留给用户的未调和价值权衡。
 
 ---
 

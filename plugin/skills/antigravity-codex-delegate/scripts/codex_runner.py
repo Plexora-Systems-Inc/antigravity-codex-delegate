@@ -35,6 +35,11 @@ ADVERSARIAL_HEADER = (
     "Report actionable findings and mitigations with file and line references. "
     "Do not edit, commit, or push."
 )
+DELIBERATE_HEADER = (
+    "Act as a rigorous, read-only deliberation participant. Follow the debate packet in <stdin>. "
+    "Ground claims in the supplied facts, explicitly separate facts, estimates, and value judgments, "
+    "avoid fabricating unverified numbers, and do not edit, commit, or push."
+)
 CONFIG_KEYS = ("model", "model_reasoning_effort", "service_tier")
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 PRESETS = ("fast", "standard", "deep")
@@ -780,7 +785,12 @@ def run_agent(args: argparse.Namespace) -> int:
 
     schema = args.schema
     if schema is None and args.structured:
-        name = "review.schema.json" if mode == "review" else "report.schema.json"
+        if mode == "review":
+            name = "review.schema.json"
+        elif mode == "deliberate":
+            name = "debate.schema.json"
+        else:
+            name = "report.schema.json"
         schema = Path(__file__).resolve().parent.parent / "resources" / name
     schema_obj = None
     if schema is not None:
@@ -859,9 +869,13 @@ def run_agent(args: argparse.Namespace) -> int:
         if any(source is not None and same_path(path, source) for source in [*inputs, *all_written[:index]]):
             raise ValueError(f"output artifact overlaps an input or another artifact: {path}")
 
-    read_only = mode == "review" or getattr(args, "read_only", False)
+    read_only = mode in ("review", "deliberate") or getattr(args, "read_only", False)
     sandbox = ["-s", "read-only"] if read_only else ["--approve-for-me"]
     overrides, run_meta = config_flags(args)
+    if getattr(args, "round", None) is not None:
+        run_meta["debate_round"] = args.round
+    if getattr(args, "persona", None):
+        run_meta["persona"] = args.persona
 
     stage_dir = Path(tempfile.mkdtemp(prefix="codex-orch-stage-"))
     chmod_private(stage_dir, 0o700)
@@ -907,6 +921,8 @@ def run_agent(args: argparse.Namespace) -> int:
         elif mode == "review":
             argv.append(ADVERSARIAL_HEADER if args.adversarial else REVIEW_HEADER)
             prompt = review_prompt(args, prompt)
+        elif mode == "deliberate":
+            argv.append(DELIBERATE_HEADER)
         else:
             argv.append(PROMPT_HEADER)
 
@@ -950,18 +966,20 @@ def collect_run(
         import telemetry as _telemetry  # type: ignore
 
         telemetry_mod = _telemetry
-        telemetry_mod.write_active_run(
-            run_id,
-            {
-                "pid": os.getpid(),
-                "mode": mode,
-                "preset": run_meta["preset"],
-                "model": run_meta["model"],
-                "effort": run_meta["effort"],
-                "workspace": str(source_workspace),
-                "events_file": str(stage_events),
-            },
-        )
+        active_meta: dict[str, Any] = {
+            "pid": os.getpid(),
+            "mode": mode,
+            "preset": run_meta["preset"],
+            "model": run_meta["model"],
+            "effort": run_meta["effort"],
+            "workspace": str(source_workspace),
+            "events_file": str(stage_events),
+        }
+        if run_meta.get("debate_round") is not None:
+            active_meta["debate_round"] = run_meta["debate_round"]
+        if run_meta.get("persona"):
+            active_meta["persona"] = run_meta["persona"]
+        telemetry_mod.write_active_run(run_id, active_meta)
     except Exception:
         telemetry_mod = None
 
@@ -1048,6 +1066,10 @@ def collect_run(
     }
     if schema_error is not None:
         report["schema_error"] = schema_error
+    if run_meta.get("debate_round") is not None:
+        report["debate_round"] = run_meta["debate_round"]
+    if run_meta.get("persona"):
+        report["persona"] = run_meta["persona"]
     if worktree_branch is not None:
         report["worktree_path"] = str(effective_workspace)
         report["worktree_branch"] = worktree_branch
@@ -1175,6 +1197,7 @@ def build_parser() -> argparse.ArgumentParser:
     help_text = {
         "execute": "implement a task",
         "review": "review a workspace in the read-only sandbox",
+        "deliberate": "deliberate on a topic in the read-only sandbox",
         "resume": "continue a Codex session",
         "fork": "fork a Codex session",
     }
@@ -1185,7 +1208,7 @@ def build_parser() -> argparse.ArgumentParser:
         prompt.add_argument("--prompt", metavar="TEXT")
         prompt.add_argument("--prompt-file", type=Path, metavar="PATH")
         command.add_argument("--out", type=Path, metavar="PATH")
-        if mode in ("execute", "review"):
+        if mode in ("execute", "review", "deliberate"):
             command.add_argument("--overwrite", action="store_true")
         command.add_argument("--preset", choices=PRESETS, help="model/effort preset (fast, standard, deep)")
         command.add_argument("--model")
@@ -1199,6 +1222,20 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--no-isolate", action="store_true")
         command.add_argument("--verbose", action="store_true")
         command.add_argument("--json-result", action="store_true")
+        if mode in ("deliberate", "resume", "fork"):
+            command.add_argument(
+                "--round",
+                type=int,
+                default=1 if mode == "deliberate" else None,
+                metavar="N",
+                help="debate round number (for deliberate/resume/fork telemetry)",
+            )
+            command.add_argument(
+                "--persona",
+                default=None,
+                metavar="NAME",
+                help="assigned debate persona identifier",
+            )
         if mode == "execute":
             command.add_argument("--worktree", action="store_true")
         elif mode == "review":
@@ -1206,7 +1243,7 @@ def build_parser() -> argparse.ArgumentParser:
             scope.add_argument("--base", metavar="BRANCH")
             scope.add_argument("--uncommitted", action="store_true")
             command.add_argument("--adversarial", action="store_true")
-        else:
+        elif mode in ("resume", "fork"):
             command.add_argument("--read-only", action="store_true")
             command.add_argument("--session-file", type=Path, metavar="PATH")
             target = command.add_mutually_exclusive_group() if mode == "resume" else command

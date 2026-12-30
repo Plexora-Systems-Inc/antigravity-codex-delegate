@@ -1,4 +1,4 @@
-# antigravity-codex-delegate (v0.2.3)
+# antigravity-codex-delegate (v0.3.0)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -152,7 +152,8 @@ python3 "$RUNNER" cleanup-worktree /abs/path/to/worktree --delete-branch
 ## 6. Task Packet Templates (`resources/`)
 
 All templates and schemas live under `skills/antigravity-codex-delegate/resources/`:
-- `report.schema.json` / `review.schema.json`: JSON Schemas compliant with OpenAI Structured Outputs (Draft-07, `additionalProperties: false`, all fields in `required`).
+- `report.schema.json` / `review.schema.json` / `debate.schema.json`: JSON Schemas compliant with OpenAI Structured Outputs (Draft-07, `additionalProperties: false`, all fields in `required`).
+- `debate-personas.md` / `debate-round1-blind.md` / `debate-cross-exam.md`: Domain persona packs (`investing`, `psychology-behavioral`, `engineering`, `general-strategy`), Round 1 blind-draft template, and Round 2–3 delta cross-examination template for `debate_ledger.py` & `codex-debater`.
 - `implementation-task.md`: Feature implementation packet (goals & behavior, exact file list, boundaries & guardrails, no `git commit` or `push`, verification commands).
 - `bugfix-task.md`: Bugfix packet (symptoms & repro, suspected root cause, minimal edit scope, regression test requirements).
 - `design-critique-task.md`: Pre-implementation read-only architecture critique (race conditions, missed edge cases, wrong abstractions, security/permission flaws).

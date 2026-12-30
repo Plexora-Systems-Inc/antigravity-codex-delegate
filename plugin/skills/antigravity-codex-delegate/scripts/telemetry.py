@@ -325,7 +325,7 @@ def read_active_runs(paths: Sequence[Path | str] | Path | str | None = None) -> 
             elif alive and not summary:
                 summary = "Running Codex CLI task..."
 
-            active_items.append({
+            active_event: dict[str, Any] = {
                 "event_id": f"codex-active-{run_id}",
                 "run_id": run_id,
                 "timestamp": item.get("started_at") or _ts_from_epoch(started_epoch),
@@ -341,7 +341,15 @@ def read_active_runs(paths: Sequence[Path | str] | Path | str | None = None) -> 
                 "elapsed_sec": elapsed_sec,
                 "usage": usage,
                 "summary": summary,
-            })
+            }
+            if isinstance(item.get("debate"), dict):
+                active_event["debate"] = item["debate"]
+            elif item.get("persona") or item.get("debate_round") is not None:
+                active_event["debate"] = {
+                    "round": item.get("debate_round"),
+                    "persona": item.get("persona"),
+                }
+            active_items.append(active_event)
     return active_items
 
 
@@ -355,6 +363,40 @@ def _findings_counts(findings: Any) -> dict[str, int] | None:
             if sev in counts:
                 counts[sev] += 1
     return counts
+
+
+def _extract_debate_meta(report: dict[str, Any], parsed_result: Any) -> dict[str, Any] | None:
+    is_debate_result = isinstance(parsed_result, dict) and (
+        "convergence_vote" in parsed_result and "persona" in parsed_result
+    )
+    is_debate_mode = str(report.get("mode") or "").lower() == "deliberate" or report.get("debate_round") is not None
+    if not is_debate_result and not is_debate_mode:
+        return None
+    meta: dict[str, Any] = {}
+    if is_debate_result:
+        round_num = parsed_result.get("round")
+        if round_num is None:
+            round_num = report.get("debate_round")
+        challenges = parsed_result.get("challenges")
+        blocking_count = (
+            sum(1 for ch in challenges if isinstance(ch, dict) and str(ch.get("severity", "")).lower() == "blocking")
+            if isinstance(challenges, list)
+            else 0
+        )
+        meta = {
+            "domain": parsed_result.get("domain"),
+            "round": round_num,
+            "persona": parsed_result.get("persona") or report.get("persona"),
+            "confidence": parsed_result.get("confidence"),
+            "blocking_challenges": blocking_count,
+            "convergence_vote": parsed_result.get("convergence_vote"),
+        }
+    else:
+        meta = {
+            "round": report.get("debate_round"),
+            "persona": report.get("persona"),
+        }
+    return {k: v for k, v in meta.items() if v is not None}
 
 
 def event_from_codex_report(
@@ -372,6 +414,11 @@ def event_from_codex_report(
     elif isinstance(parsed_result, str) and parsed_result.strip():
         summary = parsed_result.strip()
 
+    debate_meta = _extract_debate_meta(report, parsed_result)
+    mode_value = report.get("mode")
+    if debate_meta is not None and debate_meta.get("round") is not None:
+        mode_value = f"deliberate-r{debate_meta['round']}"
+
     ok_flag = bool(report.get("ok"))
     exit_code = report.get("exit_code")
     if ok_flag:
@@ -384,7 +431,7 @@ def event_from_codex_report(
     record = {
         "pool": "codex",
         "plugin": "antigravity-codex-delegate",
-        "mode": report.get("mode"),
+        "mode": mode_value,
         "status": status,
         "ok": ok_flag,
         "exit_code": exit_code,
@@ -401,6 +448,8 @@ def event_from_codex_report(
         record["verdict"] = verdict
     if counts is not None:
         record["findings_counts"] = counts
+    if debate_meta is not None:
+        record["debate"] = debate_meta
     if summary:
         record["summary"] = _clean_summary(summary)
     return record
@@ -413,14 +462,14 @@ def _infer_pool(model: str, type_name: str) -> str:
         return "third_party"
     if "gemini" in m_low:
         return "gemini"
-    if t_low in {"codex-worker", "codex-reviewer"}:
+    if t_low in {"codex-worker", "codex-reviewer", "codex-debater"}:
         return "codex"
     return "gemini"
 
 
 def _infer_plugin(type_name: str, is_swarm: bool) -> str:
     t_low = (type_name or "").strip().lower()
-    if t_low in {"codex-worker", "codex-reviewer"}:
+    if t_low in {"codex-worker", "codex-reviewer", "codex-debater"}:
         return "antigravity-codex-delegate"
     if is_swarm or t_low == "worker":
         return "swarm"

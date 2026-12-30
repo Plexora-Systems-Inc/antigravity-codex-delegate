@@ -369,7 +369,48 @@ class TelemetryAndMcpAppTests(unittest.TestCase):
         self.assertIn("formatLocalTimestamp", html_doc)
         self.assertIn("Pool / Plugin", html_doc)
         self.assertIn("Auto 5s", html_doc)
+        self.assertIn("v0.3.0", html_doc)
+        self.assertIn("ev.debate", html_doc)
+        self.assertIn("blocking: ", html_doc)
+        self.assertIn("convergence_vote", html_doc)
         self.assertNotIn('.replace("Z", "")', html_doc)
+
+    def test_debate_telemetry_metadata_and_debater_inference(self) -> None:
+        self.assertEqual(telemetry._infer_pool("host-default", "codex-debater"), "codex")
+        self.assertEqual(telemetry._infer_plugin("codex-debater", False), "antigravity-codex-delegate")
+
+        ev = telemetry.event_from_codex_report(
+            {
+                "ok": True,
+                "mode": "resume",
+                "debate_round": 2,
+                "persona": "short_seller_risk",
+                "exit_code": 0,
+                "preset": "standard",
+                "model": "gpt-6.2-sol",
+                "effort": "high",
+                "elapsed_sec": 4.2,
+                "usage": {"input_tokens": 500, "cached_input_tokens": 300, "output_tokens": 120, "total_tokens": 620},
+            },
+            {
+                "domain": "investing",
+                "round": 2,
+                "persona": "short_seller_risk",
+                "confidence": 0.67,
+                "challenges": [
+                    {"severity": "blocking"},
+                    {"severity": "minor"},
+                ],
+                "convergence_vote": "needs_evidence",
+                "summary": "Waiting on Q4 margin fact.",
+            },
+            self.root,
+        )
+        self.assertEqual(ev["mode"], "deliberate-r2")
+        self.assertEqual(ev["debate"]["persona"], "short_seller_risk")
+        self.assertAlmostEqual(ev["debate"]["confidence"], 0.67)
+        self.assertEqual(ev["debate"]["blocking_challenges"], 1)
+        self.assertEqual(ev["debate"]["convergence_vote"], "needs_evidence")
 
 
 if __name__ == "__main__":
