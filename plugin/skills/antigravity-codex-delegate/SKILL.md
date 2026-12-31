@@ -1,7 +1,7 @@
 ---
 name: antigravity-codex-delegate
 description: >-
-  Default-on 3-pool orchestrator pairing Antigravity (Gemini), Antigravity built-in Claude/GPT (via native swarm), and local OpenAI Codex CLI (codex-worker / codex-reviewer), with 0-token quota sensing, silent Coordinator failover, Claude medium+ floor, worktree isolation, 5-layer context sharing, and adaptive review loops.
+  Default-on 3-pool orchestrator pairing Antigravity (Gemini), Antigravity built-in Claude/GPT (via native swarm), and local OpenAI Codex CLI (codex-worker / codex-reviewer / codex-debater), with 0-token quota sensing, silent Coordinator failover, Claude medium+ floor, worktree isolation, 5-layer context sharing, scoped review loops, and a general-domain structured deliberation & debate engine.
 ---
 
 # Hybrid 3-Pool Delegate (Gemini × Built-in Claude/GPT × Codex CLI)
@@ -120,3 +120,26 @@ Gemini, Antigravity 3P Claude/GPT, and OpenAI Codex CLI do not share cross-provi
    - **What was built** (functional outcome + clickable `file://` links to key files)
    - **3-Pool Delegation & Quota Summary** (which pools/models handled which subtasks, any silent Coordinator failover triggered, and exact tiers/presets used)
    - **Review & Verification** (P0–P3 findings resolved + observed test/command results)
+
+---
+
+## Council / Debate Mode (General-Domain Structured Deliberation)
+
+Beyond code review, use this **read-only 3-pool deliberation engine** for high-stakes general decisions: **investing/trading**, **psychology & behavioral analysis**, **engineering architecture**, and **general strategy**.
+
+### Artifacts & Scripts (0 API Tokens for Ledger State)
+- Schema: [debate.schema.json](resources/debate.schema.json) (strict closed JSON schema enforcing `domain`, `round`, `persona`, `stance`, `confidence`, `uncertainty_drivers`, `key_assumptions`, `evidence_refs`, `challenges`, `concessions`, `conditional_plan`, `convergence_vote`, `summary`)
+- Domain Persona Packs & Round 0 checklist: [debate-personas.md](resources/debate-personas.md)
+- Packet Templates: [debate-round1-blind.md](resources/debate-round1-blind.md) and [debate-cross-exam.md](resources/debate-cross-exam.md)
+- Ledger CLI: `scripts/debate_ledger.py` (`init`, `add-fact`, `record`, `status`, `delta`, `render`)
+- Codex Read-Only Debater: `codex-debater` agent / `codex_runner.py deliberate` (Round 1) + `resume --read-only --round N --persona NAME` (Rounds 2–3)
+
+### 4-Step Protocol
+1. **Round 0 — Chair Utility & Shared Fact Pack**: Gemini clarifies user utility, horizon, risk budget, and hard constraints; verifies current/external facts and logs them via `debate_ledger.py add-fact --id F1 ...` so offline pools (Codex) never debate stale assumptions.
+2. **Round 1 — Blind Independent Drafts**: Dispatch 3 orthogonal personas from `debate-personas.md` across Gemini, built-in Claude/GPT (`swarm`), and Codex (`codex-debater`). **Never share peer drafts** until every Round 1 turn is recorded with `debate_ledger.py record`.
+3. **Round 2–3 — Delta Cross-Examination & Evidence Gate**: Run `debate_ledger.py status --json`:
+   - `trigger_evidence_gate`: halt oral debate whenever a `blocking` `factual` challenge or `needs_evidence` vote appears; verify missing facts and run `add-fact` before resuming.
+   - `escalate_value_tradeoff`: stop debating facts when competing user values drive the split — present the explicit trade-off directly to the user.
+   - `continue_rebuttal_round`: generate only the delta with `debate_ledger.py delta` and send to warm sessions (`resume --read-only` / `waiting` Swarm / `send_message`). Require explicit `concessions[]` and falsifiable `challenges[]` (`challenge_type` + `falsification_signal`).
+   - `converged_ready_for_synthesis` or `max_rounds_reached_arbitrate`: proceed to synthesis.
+4. **4-Layer Convergence Synthesis**: Run `debate_ledger.py render --ledger <path>` to scaffold: (1) Consensus Actions & Guardrails, (2) Conditional Decision Tree & Kill-Switches, (3) Cognitive Bias & Blind-Spot Audit, and (4) Unreconciled Value Trade-offs for User.

@@ -1,4 +1,4 @@
-# antigravity-codex-delegate (v0.2.3)
+# antigravity-codex-delegate (v0.3.0)
 
 [English](README.md) | **简体中文**
 
@@ -152,7 +152,8 @@ python3 "$RUNNER" cleanup-worktree /abs/path/to/worktree --delete-branch
 ## 6. 任务包模板（`resources/`）
 
 所有模板与 Schema 均位于 `skills/antigravity-codex-delegate/resources/`：
-- `report.schema.json` / `review.schema.json`：兼容 OpenAI Structured Outputs（Draft-07、`additionalProperties: false`、全字段 `required`）的 JSON Schema。
+- `report.schema.json` / `review.schema.json` / `debate.schema.json`：兼容 OpenAI Structured Outputs（Draft-07、`additionalProperties: false`、全字段 `required`）的 JSON Schema。
+- `debate-personas.md` / `debate-round1-blind.md` / `debate-cross-exam.md`：面向 `debate_ledger.py` 与 `codex-debater` 的领域对立人设包（`investing`、`psychology-behavioral`、`engineering`、`general-strategy`）、Round 1 盲写模板与 Round 2–3 Delta 质询模板。
 - `implementation-task.md`：功能实现任务包（目标与行为、精确文件清单、边界与护栏、禁止 `git commit` 或 `push`、自测验收命令）。
 - `bugfix-task.md`：缺陷修复任务包（现象与复现、疑似根因、极窄改动范围、回归测试要求）。
 - `design-critique-task.md`：实现前只读架构审查（竞态条件、遗漏边界、错误抽象、安全与权限漏洞）。

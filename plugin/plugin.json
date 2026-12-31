@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "antigravity-codex-delegate",
   "displayName": "Codex Delegate",
-  "version": "0.2.3",
-  "description": "Default-on 3-pool hybrid orchestrator pairing Antigravity Gemini, Antigravity built-in Claude/GPT (via native swarm), and local OpenAI Codex CLI: 0-token quota sensing, silent Coordinator failover, dynamic presets, worktree isolation, 5-layer context sharing, and scoped review loops.",
+  "version": "0.3.0",
+  "description": "Default-on 3-pool hybrid orchestrator pairing Antigravity Gemini, Antigravity built-in Claude/GPT (via native swarm), and local OpenAI Codex CLI: 0-token quota sensing, silent Coordinator failover, dynamic presets, worktree isolation, 5-layer context sharing, scoped review loops, and general-domain structured deliberation.",
   "logo": "assets/logo.svg",
   "license": "Apache-2.0",
   "keywords": [
@@ -12,6 +12,9 @@
     "claude",
     "multi-agent",
     "code-review",
+    "debate",
+    "deliberation",
+    "decision-making",
     "orchestrator",
     "worktree",
     "swarm"
@@ -19,6 +22,7 @@
   "suggestedPrompts": [
     "Use antigravity-codex-delegate to align on requirements and design first, then orchestrate implementation across Codex, built-in Claude/GPT, and Gemini subagents",
     "Run a strict read-only adversarial red-team review with codex-reviewer on my uncommitted changes or specified files",
+    "Start a 3-pool structured deliberation (investing, psychology/behavioral, engineering, or strategy) using debate_ledger.py and codex-debater with blind Round 1 drafts and delta cross-examination",
     "Run the local visual doctor and demo for antigravity-codex-delegate and report 3-pool quotas, dynamic presets, silent failover, and cross-model review results"
   ]
 }

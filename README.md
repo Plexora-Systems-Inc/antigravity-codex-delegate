@@ -8,7 +8,7 @@
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-**Hybrid 3-Pool Orchestration Plugin (Gemini × Built-in Claude/GPT × Codex CLI) for Google Antigravity (v0.2.3)**
+**Hybrid 3-Pool Orchestration Plugin (Gemini × Built-in Claude/GPT × Codex CLI) for Google Antigravity (v0.3.0)**
 
 `antigravity-codex-delegate` puts **Antigravity** in the role of Lead Architect and Orchestrator, dynamically routing work across **three independent quota pools** by default: **Antigravity Gemini subagents** (`flash_lite`/`flash`/`pro`/`research`/`browser`), **Antigravity built-in Claude & GPT models** (via native `swarm`, enforcing a `medium+` floor for Claude and silent Coordinator failover if Gemini hits quota limits), and local **OpenAI Codex CLI** (`codex-worker`/`codex-reviewer` with `--worktree` isolation and scoped reviews). All pools share one lean 5-layer context contract.
 
@@ -208,6 +208,14 @@ python "$HOME\.gemini\config\plugins\antigravity-codex-delegate\skills\antigravi
 3. **Scoped Task Packets**: Explicit target file lists and verification commands so subagents do not wander the entire repository.
 4. **Sticky Session Reuse (Warm Prefix Cache)**: Codex side continues via `resume`; Gemini side continues via `send_message`.
 5. **Summary-Only Returns**: Full JSONL event streams and verbose logs remain in temp files; only structured JSON + concise summaries return to the orchestrator.
+
+### 4.6 General-Domain 3-Pool Structured Deliberation (Council / Debate Mode)
+
+Beyond code review, `antigravity-codex-delegate` includes a **read-only structured deliberation engine** for high-stakes decisions such as **investing/trading**, **psychology & behavioral analysis**, **engineering architecture**, and **general strategy**:
+- **Round 0 (Shared Fact Pack)**: Gemini verifies current/external facts first via `debate_ledger.py add-fact`, preventing offline models (Codex) from debating stale assumptions.
+- **Round 1 (Blind Drafts)**: Parallel independent drafts across opposing domain personas (`debate-personas.md`) — no peer visibility before all Round 1 turns are recorded.
+- **Round 2–3 (Delta Cross-Exam & Evidence Gate)**: Only ledger deltas (`debate_ledger.py delta`) are sent to warm sessions (`codex-debater` / `resume --read-only`, `swarm`, Gemini). Oral debate halts automatically on `blocking` `factual` challenges or `needs_evidence` votes (`trigger_evidence_gate`), and pure value conflicts escalate directly to the user (`value_tradeoff_for_user`).
+- **4-Layer Synthesis (`debate_ledger.py render`)**: Outputs (1) Consensus Actions & Guardrails, (2) Conditional Decision Tree & Kill-Switches, (3) Cognitive Bias & Blind-Spot Audit, and (4) Unreconciled Value Trade-offs for User.
 
 ---
 

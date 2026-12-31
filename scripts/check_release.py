@@ -85,7 +85,8 @@ def main() -> int:
             except (UnicodeError, OSError): pass
     check("no leaked personal absolute paths", not leaked, ", ".join(leaked))
     schemas = list((plugin / "skills/antigravity-codex-delegate/resources").glob("*.schema.json"))
-    schema_ok = len(schemas) == 2
+    required_schemas = {"report.schema.json", "review.schema.json", "debate.schema.json"}
+    schema_ok = required_schemas <= {p.name for p in schemas}
     def visit(node: Any) -> None:
         nonlocal schema_ok
         if isinstance(node, dict):
@@ -112,13 +113,14 @@ def main() -> int:
     invalid_agents = []
     for path in sorted((plugin / "agents").glob("*.md")):
         try:
-            allowed = TOOLS - {"write_file", "edit_file"} if path.name == "codex-reviewer.md" else TOOLS
+            read_only_agents = {"codex-reviewer.md", "codex-debater.md"}
+            allowed = TOOLS - {"write_file", "edit_file"} if path.name in read_only_agents else TOOLS
             invalid = declared_tools(path.read_text(encoding="utf-8")) - allowed
             if invalid:
                 raise ValueError("invalid tools " + ", ".join(sorted(invalid)))
         except (OSError, ValueError) as error:
             invalid_agents.append(f"{path.name} ({error})")
-    check("agent tools are valid and reviewer is read-only", not invalid_agents, ", ".join(invalid_agents))
+    check("agent tools are valid and read-only agents enforced", not invalid_agents, ", ".join(invalid_agents))
     scripts_dir = plugin / "skills/antigravity-codex-delegate/scripts"
     mcp_dir = plugin / "mcp"
     py_scripts = (

@@ -528,6 +528,7 @@ for extra_script in \
   "skills/antigravity-codex-delegate/scripts/visual_demo.py" \
   "skills/antigravity-codex-delegate/scripts/quota_router.py" \
   "skills/antigravity-codex-delegate/scripts/telemetry.py" \
+  "skills/antigravity-codex-delegate/scripts/debate_ledger.py" \
   "mcp/dashboard_server.py"; do
   if [[ -f "$STAGING_DIR/$extra_script" ]]; then
     chmod +x "$STAGING_DIR/$extra_script"

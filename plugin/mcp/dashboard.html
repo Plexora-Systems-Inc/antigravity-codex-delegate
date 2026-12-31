@@ -107,7 +107,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
   <section class="header">
     <div class="title-row">
       <h1>Codex Delegate</h1>
-      <span id="badge-version" class="pill">v0.2.3</span>
+      <span id="badge-version" class="pill">v0.3.0</span>
       <span class="pill ok">0 LLM tokens refresh</span>
       <span id="badge-zone" class="pill">Gemini: --</span>
       <span id="badge-coord" class="pill">Coordinator: --</span>
@@ -290,7 +290,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
     const presets = codex.presets || {};
     const telem = data.telemetry || {};
 
-    document.getElementById("badge-version").textContent = "v" + (data.version || "0.2.3");
+    document.getElementById("badge-version").textContent = "v" + (data.version || "0.3.0");
 
     const zone = String(qplan.gemini_zone || "unknown");
     const zoneBadge = document.getElementById("badge-zone");
@@ -394,10 +394,25 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
         const detailParts = [];
         if (ev.verdict) detailParts.push("[" + ev.verdict + "]");
         if (ev.summary) detailParts.push(ev.summary);
+        const debateBadges = [];
+        if (ev.debate && typeof ev.debate === "object") {
+          const d = ev.debate;
+          if (d.persona) debateBadges.push(el("span", { className: "pill info" }, String(d.persona)));
+          if (typeof d.confidence === "number") {
+            debateBadges.push(el("span", { className: "pill teal" }, "conf " + Math.round(d.confidence * 100) + "%"));
+          }
+          if (typeof d.blocking_challenges === "number" && d.blocking_challenges > 0) {
+            debateBadges.push(el("span", { className: "pill danger" }, "blocking: " + d.blocking_challenges));
+          }
+          if (d.convergence_vote) {
+            debateBadges.push(el("span", { className: "pill warn" }, "[" + String(d.convergence_vote) + "]"));
+          }
+        }
         const statusCell = el(
           "div",
           { className: "badge-stack" },
           statusPill(ev),
+          ...debateBadges,
           detailParts.length ? el("span", null, detailParts.join(" ")) : null
         );
         const fullLocal = formatLocalTimestamp(ev.timestamp, false);
@@ -487,7 +502,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 
   sendRequest("ui/initialize", {
     protocolVersion: PROTOCOL_VERSION,
-    appInfo: { name: "Codex Delegate Dashboard", version: "0.2.3" },
+    appInfo: { name: "Codex Delegate Dashboard", version: "0.3.0" },
     appCapabilities: {},
   }).then((res) => {
     initialized = true;
